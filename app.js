@@ -3,7 +3,7 @@
    Por ahora los datos se guardan en este navegador (localStorage).
    En la etapa 2 esta capa se reemplaza por Supabase. */
 
-const KEY = 'tareasfv_demo_v1';
+const KEY = 'tareasfv_demo_v2';
 const SKEY = 'tareasfv_sesion';
 
 // ---------- utilidades ----------
@@ -33,7 +33,7 @@ const ORDEN_PRIO = { alta: 0, media: 1, baja: 2 };
 function seed() {
   const ahora = new Date().toISOString();
   const users = [
-    { id: 'u1', nombre: 'María Fernández', rol: 'directora', area: 'Dirección General', email: 'directora@ejemplo.com' },
+    { id: 'u1', nombre: 'Natalia Luro', rol: 'directora', area: 'Dirección General', email: 'directora@ejemplo.com' },
     { id: 'u2', nombre: 'Jorge Ruiz', rol: 'integrante', area: 'Administración', email: 'jorge@ejemplo.com' },
     { id: 'u3', nombre: 'Carla Díaz', rol: 'integrante', area: 'Mesa de Entradas', email: 'carla@ejemplo.com' },
     { id: 'u4', nombre: 'Pablo Sosa', rol: 'integrante', area: 'Territorio', email: 'pablo@ejemplo.com' },
