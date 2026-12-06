@@ -9,12 +9,27 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 
 const herr = {
   tab: 'calculadora',
-  calc: { nombre: '', legajo: '', nac: '', ingreso: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] },
+  calc: nuevaCalc(),
   dec: { archivos: [], filas: [], q: '', sel: new Set() },
   cert: nuevaCert(),
   pad: { archivo: '', columnas: [], filas: [], q: '', filtro: 'todos' },
 };
 
+// La calculadora completa sola lo que puede: con nacimiento e ingreso propone el cese,
+// el tipo de jubilación y el primer periodo (ingreso → cese). Lo que se edita a mano deja de ser automático.
+function nuevaCalc() {
+  return { nombre: '', legajo: '', nac: '', ingreso: '', cese: '', tipo: '', mejorCargo: '', mas: false,
+    ceseAuto: true, tipoAuto: true, periodos: [{ ...nuevoPeriodo(), auto: true }] };
+}
+function autocompletarCalc() {
+  const c = herr.calc, e = estimarJubilacion(c.nac, c.ingreso);
+  if (e && e.primera) {
+    if (c.ceseAuto) c.cese = e.primera === 'ordinaria' ? e.ordinaria : e.edadAvanzada;
+    if (c.tipoAuto) c.tipo = e.primera === 'ordinaria' ? 'Jubilación ordinaria' : 'Jubilación por edad avanzada';
+  }
+  const p0 = c.periodos[0];
+  if (p0 && p0.auto) { p0.desde = c.ingreso; p0.hasta = c.cese; }
+}
 function nuevoPeriodo(sim = false) { return { desde: '', hasta: '', rep: 'Municipalidad de Florencio Varela', calidad: '', caja: 'IPS', sim }; }
 function nuevaCert() {
   return {
@@ -136,35 +151,40 @@ function calcular() {
 }
 
 function vCalculadora() {
-  const c = herr.calc, r = calcular();
+  const c = herr.calc, r = calcular(), mas = c.mas;
   const fila = (p, i) => `
     <tr>
       <td><input type="date" data-h="calc-per" data-i="${i}" data-k="desde" value="${p.desde}" aria-label="Desde"></td>
       <td><input type="date" data-h="calc-per" data-i="${i}" data-k="hasta" value="${p.hasta}" aria-label="Hasta"></td>
-      <td><input data-h="calc-per" data-i="${i}" data-k="rep" value="${esc(p.rep)}" aria-label="Repartición"></td>
+      ${mas ? `<td><input data-h="calc-per" data-i="${i}" data-k="rep" value="${esc(p.rep)}" aria-label="Repartición"></td>
       <td><input data-h="calc-per" data-i="${i}" data-k="calidad" value="${esc(p.calidad)}" aria-label="Calidad" placeholder="Permanente…"></td>
-      <td><input data-h="calc-per" data-i="${i}" data-k="caja" value="${esc(p.caja)}" aria-label="Caja" class="corto"></td>
+      <td><input data-h="calc-per" data-i="${i}" data-k="caja" value="${esc(p.caja)}" aria-label="Caja" class="corto"></td>` : ''}
       <td class="centro"><input type="checkbox" data-h="calc-per" data-i="${i}" data-k="sim" ${p.sim ? 'checked' : ''} aria-label="Periodo simultáneo"></td>
       <td class="num" id="calc-r-${i}">${r.filas[i]?.error ? `<span class="rojo">${r.filas[i].error}</span>` : r.filas[i] ? `${r.filas[i].anios}a ${r.filas[i].meses}m ${r.filas[i].dias}d` : '—'}</td>
-      <td><button class="btn-peligro chico" data-h="calc-quitar" data-i="${i}" aria-label="Quitar periodo">✕</button></td>
+      <td>${p.auto ? '<small class="auto" title="Se completa solo con el ingreso y el cese">auto</small>' : `<button class="btn-peligro chico" data-h="calc-quitar" data-i="${i}" aria-label="Quitar periodo">✕</button>`}</td>
     </tr>`;
   return `
-    <p class="sub">Hace la misma cuenta que la planilla "Cálculo de periodos jubilatorios": meses completos y días con mes de 30. Marcá "Simult." en los periodos simultáneos para que se descuenten.</p>
+    <p class="sub">Cargá la fecha de nacimiento y la de ingreso: el sistema propone el cese, el tipo de jubilación y el periodo de servicio en el municipio. Todo se puede corregir.</p>
+    <div class="tres">
+      <label>Fecha de nacimiento<input type="date" data-h="calc" data-k="nac" value="${c.nac}"></label>
+      <label>Fecha de ingreso al municipio<input type="date" data-h="calc" data-k="ingreso" value="${c.ingreso}"></label>
+      <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}">
+        ${c.cese && c.ceseAuto ? '<small class="auto">Calculada automáticamente. Podés cambiarla.</small>' : ''}</label>
+    </div>
     <div class="dos">
       <label>Apellido y nombre<input data-h="calc" data-k="nombre" value="${esc(c.nombre)}"></label>
       <label>Legajo<input data-h="calc" data-k="legajo" value="${esc(c.legajo)}"></label>
     </div>
-    <div class="tres">
-      <label>Fecha de nacimiento<input type="date" data-h="calc" data-k="nac" value="${c.nac}"></label>
-      <label>Fecha de ingreso al municipio<input type="date" data-h="calc" data-k="ingreso" value="${c.ingreso}"></label>
-      <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}"></label>
-    </div>
-    <div class="dos">
-      <label>Tipo de jubilación<input data-h="calc" data-k="tipo" value="${esc(c.tipo)}" placeholder="Ordinaria, edad avanzada…"></label>
+    <button class="mas-opciones" data-h="calc-mas" aria-expanded="${mas}">${mas ? '▴ Menos opciones' : '▾ Más opciones'} <small>tipo de jubilación, mejor cargo, repartición, calidad y caja</small></button>
+    ${mas ? `<div class="dos">
+      <label>Tipo de jubilación<input data-h="calc" data-k="tipo" value="${esc(c.tipo)}" list="tipos-jub"></label>
       <label>Periodo y cargo del mejor cargo<input data-h="calc" data-k="mejorCargo" value="${esc(c.mejorCargo)}"></label>
-    </div>
+      <datalist id="tipos-jub"><option>Jubilación ordinaria</option><option>Jubilación por edad avanzada</option><option>Jubilación por invalidez</option></datalist>
+    </div>` : ''}
+    <h3>Periodos de servicio</h3>
+    <p class="sub">Si trabajó en otro lugar o tuvo cortes, agregá esos periodos. Los simultáneos se descuentan solos.</p>
     <div class="tabla-wrap"><table class="tabla tabla-form">
-      <thead><tr><th>Desde</th><th>Hasta</th><th>Repartición</th><th>Calidad</th><th>Caja</th><th>Simult.</th><th>Total</th><th></th></tr></thead>
+      <thead><tr><th>Desde</th><th>Hasta</th>${mas ? '<th>Repartición</th><th>Calidad</th><th>Caja</th>' : ''}<th>Simult.</th><th>Total</th><th></th></tr></thead>
       <tbody>${c.periodos.map(fila).join('')}</tbody>
     </table></div>
     <div class="acciones"><button class="btn-sec chico" data-h="calc-agregar">+ Periodo</button><button class="btn-sec chico" data-h="calc-agregar-sim">+ Periodo simultáneo</button></div>
@@ -345,7 +365,11 @@ function vCertificacion() {
         <td class="num" id="cert-ips-${i}">${t.invalido ? '<span class="rojo">revisar</span>' : pesos(t.ips)}</td>
         <td><button class="btn-peligro chico" data-h="cert-quitar" data-l="anios" data-i="${i}" aria-label="Quitar año">✕</button></td></tr>`; }).join('')}</tbody>
     </table></div>
-    <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="anios">+ Año</button></div>
+    <div class="acciones fila"><button class="btn-sec chico" data-h="cert-agregar" data-l="anios">+ Año</button>
+      <span class="sub">o cargá varios de una vez:</span>
+      <input data-h="cert-rango" data-k="desde" class="corto" placeholder="desde" inputmode="numeric" aria-label="Desde el año">
+      <input data-h="cert-rango" data-k="hasta" class="corto" placeholder="hasta" inputmode="numeric" aria-label="Hasta el año">
+      <button class="btn-sec chico" data-h="cert-generar">Generar años</button></div>
     <label>Los importes son hasta el (opcional)<input type="date" data-h="cert" data-k="hasta" value="${c.hasta}"></label>
     <h3>Detalle de carrera</h3>
     <p class="sub">Una línea por designación, reubicación o cese, con su decreto. Podés traerlas desde el buscador de decretos.</p>
@@ -512,6 +536,16 @@ function vHerramientas() {
     <section class="bloque herramienta form">${vistas[herr.tab]()}</section>`;
 }
 
+// Vuelve a dibujar la pantalla sin perder el campo en el que se estaba escribiendo.
+function renderConFoco() {
+  const a = document.activeElement, d = a && a.dataset ? { ...a.dataset } : null;
+  render();
+  if (!d || !d.h) return;
+  const sel = ['h', 'i', 'k', 'l'].filter(x => d[x] !== undefined).map(x => `[data-${x}="${CSS.escape(d[x])}"]`).join('');
+  const el = document.querySelector(sel);
+  if (el) el.focus();
+}
+
 // ---------- eventos de Herramientas ----------
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-h]');
@@ -523,13 +557,23 @@ document.addEventListener('click', async e => {
     case 'calc-agregar': herr.calc.periodos.push(nuevoPeriodo()); break;
     case 'calc-agregar-sim': herr.calc.periodos.push(nuevoPeriodo(true)); break;
     case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;
-    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = { nombre: '', legajo: '', nac: '', ingreso: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] }; break;
+    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = nuevaCalc(); break;
+    case 'calc-mas': herr.calc.mas = !herr.calc.mas; break;
     case 'calc-imprimir': imprimirCalc(); return;
     case 'dec-buscar': { const el = $('[data-h="dec-q"]'); herr.dec.q = el ? el.value : ''; break; }
     case 'dec-limpiar': herr.dec = { archivos: [], filas: [], q: '', sel: new Set() }; break;
     case 'dec-pasar': pasarDecretos(); return;
     case 'cert-agregar': herr.cert[l].push(l === 'anios' ? { anio: '', basico: '', dif: '', esc: '', sac: '', pct: '14' } : l === 'carrera' ? { fecha: '', texto: '' } : l === 'bonif' ? { nombre: '', pct: '', desde: '', hasta: '' } : { pct: '14', desde: '', hasta: '' }); break;
     case 'cert-quitar': herr.cert[l].splice(i, 1); break;
+    case 'cert-generar': {
+      const d = Number($('[data-h="cert-rango"][data-k="desde"]')?.value), h2 = Number($('[data-h="cert-rango"][data-k="hasta"]')?.value);
+      if (!(d > 1900 && h2 >= d && h2 - d < 60)) { toast('Escribí los años, por ejemplo 1995 y 2026'); return; }
+      const existentes = new Map(herr.cert.anios.filter(a => a.anio).map(a => [a.anio, a]));
+      herr.cert.anios = [];
+      for (let y = d; y <= h2; y++) herr.cert.anios.push(existentes.get(String(y)) || { anio: String(y), basico: '', dif: '', esc: '', sac: '', pct: '14' });
+      toast(`${h2 - d + 1} años listos para completar`);
+      break;
+    }
     case 'cert-word': descargarWord(); return;
     case 'cert-imprimir': abrirImpresion('Certificación de Servicios', htmlCertificacion()); return;
     case 'cert-limpiar': if (!confirm('¿Borrar todos los datos de la certificación?')) return; herr.cert = nuevaCert(); break;
@@ -545,8 +589,18 @@ document.addEventListener('input', e => {
   if (!h) return;
   const i = Number(el.dataset.i), k = el.dataset.k;
   const valor = el.type === 'checkbox' ? el.checked : el.value;
-  if (h === 'calc') { herr.calc[k] = valor; refrescarCalc(); }
-  else if (h === 'calc-per') { herr.calc.periodos[i][k] = valor; refrescarCalc(); }
+  if (h === 'calc') {
+    herr.calc[k] = valor;
+    if (k === 'cese') herr.calc.ceseAuto = !valor;
+    if (k === 'tipo') herr.calc.tipoAuto = !valor;
+    refrescarCalc();
+  }
+  else if (h === 'calc-per') {
+    const p = herr.calc.periodos[i];
+    p[k] = valor;
+    if (k === 'desde' || k === 'hasta') p.auto = false;
+    refrescarCalc();
+  }
   else if (h === 'cert') herr.cert[k] = valor;
   else if (h === 'cert-anio') { herr.cert.anios[i][k] = valor; refrescarIps(i); }
   else if (h === 'cert-lista') herr.cert[el.dataset.l][i][k] = valor;
@@ -557,6 +611,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target, h = el.dataset?.h;
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
+  if (h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) { autocompletarCalc(); renderConFoco(); return; }
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
   if (h === 'dec-archivo' || h === 'pad-archivo') {
     const files = [...el.files];

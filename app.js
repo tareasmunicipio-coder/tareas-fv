@@ -405,19 +405,28 @@ function formTarea(t) {
       <label>Detalle (opcional)<textarea name="descripcion" rows="3">${esc(x.descripcion)}</textarea></label>
       <p class="sub">Sobre personas, escribí lo mínimo: por ejemplo "legajo 1234", sin DNI ni datos personales.</p>
       <div class="dos">
-        <label>Tipo de trámite<select name="tipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${x.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>Tipo de trámite<select name="tipo" data-a="tipo-tarea">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${x.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Responsable<select name="asignadoA" required><option value="">Elegir…</option>${opcionesPersonas(x.asignadoA, false)}</select></label>
       </div>
       <div class="dos">
         <label>Fecha<input type="date" name="fecha" required value="${x.fecha}"></label>
         <label>Prioridad<select name="prioridad">${Object.entries(PRIOS).map(([k, v]) => `<option value="${k}" ${x.prioridad === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       </div>
+      ${t ? '' : `<label class="check" id="con-pasos" ${PLANTILLA_DE_TIPO[x.tipo] ? '' : 'hidden'}><input type="checkbox" name="conPasos" checked> Crear también la checklist con los pasos de este trámite</label>`}
       ${botonesForm(t ? 'Guardar cambios' : 'Crear tarea')}
-    </form>`, d => {
+    </form>`, async d => {
     const fila = { titulo: d.titulo.trim(), descripcion: d.descripcion.trim(), tipo: d.tipo, asignado_a: d.asignadoA, fecha: d.fecha, prioridad: d.prioridad };
-    return t
-      ? guardar(sb.from('tareas').update(fila).eq('id', t.id), 'Tarea actualizada')
-      : guardar(sb.from('tareas').insert({ ...fila, creado_por: me().id }), `Tarea asignada a ${nombre(d.asignadoA)}`);
+    if (t) return guardar(sb.from('tareas').update(fila).eq('id', t.id), 'Tarea actualizada');
+    const plantilla = d.conPasos === 'on' ? PLANTILLA_DE_TIPO[d.tipo] : null;
+    if (plantilla) {
+      const { data, error } = await sb.from('checklists').insert({ titulo: `${fila.titulo} — pasos`, para: d.asignadoA, creado_por: me().id }).select('id').single();
+      if (error) { toast(traducirError(error)); return false; }
+      const items = PLANTILLAS_CL[plantilla].map((texto, orden) => ({ checklist_id: data.id, texto, orden }));
+      const r = await sb.from('checklist_items').insert(items);
+      if (r.error) { toast(traducirError(r.error)); return false; }
+    }
+    return guardar(sb.from('tareas').insert({ ...fila, creado_por: me().id }),
+      `Tarea asignada a ${nombre(d.asignadoA)}${plantilla ? ', con su checklist de pasos' : ''}`);
   });
 }
 
@@ -445,6 +454,12 @@ const PLANTILLAS_CL = {
   'Alta en SAP': ['Recibir la documentación del alta', 'Verificar el decreto de designación', 'Cargar el alta en el SAP del IPS', 'Registrar en el control de altas'],
   'Baja en SAP': ['Recibir el decreto de baja (jubilación, renuncia, cesantía o fallecimiento)', 'Cargar la baja en el SAP del IPS', 'Registrar en el control de decretos'],
   'Movimiento en SAP': ['Recibir la novedad de RRHH o el decreto', 'Cargar el movimiento en el SAP (categoría, sector o planta)', 'Registrar en el control de decretos'],
+};
+
+// Qué plantilla de pasos corresponde a cada tipo de trámite de una tarea.
+const PLANTILLA_DE_TIPO = {
+  certificacion: 'Certificación de servicios en papel', jubilacion: 'Jubilación', pension: 'Pensión',
+  alta_sap: 'Alta en SAP', baja_sap: 'Baja en SAP', movimiento_sap: 'Movimiento en SAP',
 };
 
 function formChecklist() {
@@ -579,6 +594,11 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.a === 'filtro') { ui.filtroPersona = el.value; render(); return; }
+  if (el.dataset.a === 'tipo-tarea') {
+    const c = $('#con-pasos');
+    if (c) c.hidden = !PLANTILLA_DE_TIPO[el.value];
+    return;
+  }
   if (el.dataset.a === 'plantilla-cl') {
     const f = el.form, pasos = PLANTILLAS_CL[el.value];
     if (pasos) { f.titulo.value = el.value; f.items.value = pasos.join('\n'); }
