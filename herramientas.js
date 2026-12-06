@@ -57,7 +57,7 @@ function aNumero(s) {
 function aFechaLocal(s) {
   if (!s) return null;
   const [y, m, d] = String(s).split('-').map(Number);
-  if (!y || !m || !d) return null;
+  if (!y || !m || !d || y < 1900 || y > 2100) return null;   // año a medio escribir: todavía no es una fecha
   return { y, m, d };
 }
 const fechaTexto = s => { const f = aFechaLocal(s); return f ? `${z(f.d)}/${z(f.m)}/${f.y}` : ''; };
@@ -195,7 +195,7 @@ function vCalculadora() {
       <label>Fecha de nacimiento<input type="date" data-h="calc" data-k="nac" value="${c.nac}"></label>
       <label>Fecha de ingreso al municipio<input type="date" data-h="calc" data-k="ingreso" value="${c.ingreso}"></label>
       <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}">
-        ${c.cese && c.ceseAuto ? '<small class="auto">Calculada automáticamente. Podés cambiarla.</small>' : ''}</label>
+        <small class="auto" id="calc-cese-auto" ${c.cese && c.ceseAuto ? '' : 'hidden'}>Calculada automáticamente. Podés cambiarla.</small></label>
     </div>
     <div class="dos">
       <label>Apellido y nombre<input data-h="calc" data-k="nombre" value="${esc(c.nombre)}"></label>
@@ -581,6 +581,19 @@ function vHerramientas() {
     <section class="bloque herramienta form">${vistas[herr.tab]()}</section>`;
 }
 
+// Pone en pantalla lo que se completó solo, sin volver a dibujar los campos:
+// así no se interrumpe a quien está escribiendo una fecha.
+function mostrarAutocompletado() {
+  const c = herr.calc, activo = document.activeElement;
+  const poner = (sel, v) => { const el = $(sel); if (el && el !== activo && el.value !== (v || '')) el.value = v || ''; };
+  poner('[data-h="calc"][data-k="cese"]', c.cese);
+  poner('[data-h="calc"][data-k="tipo"]', c.tipo);
+  const p0 = c.periodos[0];
+  if (p0 && p0.auto) { poner('[data-h="calc-per"][data-i="0"][data-k="desde"]', p0.desde); poner('[data-h="calc-per"][data-i="0"][data-k="hasta"]', p0.hasta); }
+  const aviso = $('#calc-cese-auto'); if (aviso) aviso.hidden = !(c.cese && c.ceseAuto);
+  refrescarCalc();
+}
+
 // Vuelve a dibujar la pantalla sin perder el campo en el que se estaba escribiendo.
 function renderConFoco() {
   const a = document.activeElement, d = a && a.dataset ? { ...a.dataset } : null;
@@ -658,7 +671,7 @@ document.addEventListener('change', async e => {
   const el = e.target, h = el.dataset?.h;
   if (h === 'calc-puros') { herr.calc.purosManual = el.checked; refrescarCalc(); return; }
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
-  if (h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) { autocompletarCalc(); renderConFoco(); return; }
+  if (h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) { autocompletarCalc(); mostrarAutocompletado(); return; }
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
   if (h === 'dec-archivo' || h === 'pad-archivo') {
     const files = [...el.files];
