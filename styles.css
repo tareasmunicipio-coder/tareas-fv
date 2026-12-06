@@ -216,3 +216,4 @@ dialog::backdrop { background: rgba(15, 30, 50, .5); }
   .t-corto { display: inline; }
 }
 .cortes { display: grid; gap: 8px; } .cortes h3 { margin: 0; } .cortes .fila-form label { flex: 1 1 180px; }
+.cortes .fila-form { align-items: flex-end; } .cortes .fila-form input { flex: none; }

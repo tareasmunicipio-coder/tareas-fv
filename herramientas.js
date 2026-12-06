@@ -5,6 +5,8 @@
    la página, los datos cargados acá desaparecen. */
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+const REP_MUNI = 'Municipalidad de Florencio Varela (Ejecutivo)';
+const REP_HCD = 'Honorable Concejo Deliberante de Florencio Varela (HCD)';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 const herr = {
@@ -23,7 +25,7 @@ function nuevaCalc() {
 }
 // Días que estuvo fuera del municipio (entre cada baja y su reingreso).
 function diasDeCortes(c) {
-  return c.cortes.reduce((t, k) => {
+  return c.cortes.filter(k => k.tipo !== 'pase').reduce((t, k) => {
     const a = aFechaLocal(k.baja), b = aFechaLocal(k.reingreso);
     if (!a || !b) return t;
     const d = Math.round((new Date(b.y, b.m - 1, b.d) - new Date(a.y, a.m - 1, a.d)) / 86400000) - 1;
@@ -36,20 +38,31 @@ function autocompletarCalc() {
     if (c.ceseAuto) c.cese = e.primera === 'ordinaria' ? e.ordinaria : e.edadAvanzada;
     if (c.tipoAuto) c.tipo = e.primera === 'ordinaria' ? 'Jubilación ordinaria' : 'Jubilación por edad avanzada';
   }
-  // Los periodos automáticos son los tramos en el municipio: ingreso → 1.ª baja, reingreso → 2.ª baja, … → cese.
+  // Los periodos automáticos son los tramos en el municipio, armados con el ingreso, los cortes
+  // (baja y reingreso), los pases a otra repartición (por ejemplo al HCD) y el cese.
   const auto = c.periodos.filter(p => p.auto), manuales = c.periodos.filter(p => !p.auto);
-  if (!auto.length && manuales.length && !c.ingreso) return;
   if (c.municipioManual) return;
   const tramos = [];
-  for (let i = 0; i <= c.cortes.length; i++) {
-    const anterior = auto[i] || { ...nuevoPeriodo(), auto: true };
-    anterior.desde = i === 0 ? c.ingreso : c.cortes[i - 1].reingreso;
-    anterior.hasta = i === c.cortes.length ? c.cese : c.cortes[i].baja;
-    tramos.push(anterior);
-  }
+  let actual = { desde: c.ingreso, rep: REP_MUNI };
+  const cerrar = hasta => {
+    const t = auto[tramos.length] || { ...nuevoPeriodo(), auto: true };
+    Object.assign(t, { desde: actual.desde, hasta, rep: actual.rep });
+    tramos.push(t);
+  };
+  c.cortes.forEach(k => {
+    if (k.tipo === 'pase') { cerrar(diaAnterior(k.fecha)); actual = { desde: k.fecha, rep: k.rep || REP_HCD }; }
+    else { cerrar(k.baja); actual = { desde: k.reingreso, rep: actual.rep }; }
+  });
+  cerrar(c.cese);
   c.periodos = [...tramos, ...manuales];
 }
-function nuevoPeriodo(sim = false) { return { desde: '', hasta: '', rep: 'Municipalidad de Florencio Varela', calidad: '', caja: 'IPS', sim }; }
+function nuevoPeriodo(sim = false) { return { desde: '', hasta: '', rep: REP_MUNI, calidad: '', caja: 'IPS', sim }; }
+function diaAnterior(iso) {
+  const f = aFechaLocal(iso);
+  if (!f) return '';
+  const d = new Date(f.y, f.m - 1, f.d - 1);
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
 function nuevaCert() {
   return {
     nombre: '', dni: '', codigo: '4037 - ', trato: 'Sr.', hasta: '', emision: hoy(),
@@ -205,7 +218,7 @@ function calcular() {
 }
 
 function vCalculadora() {
-  const c = herr.calc, r = calcular(), mas = c.mas;
+  const c = herr.calc, r = calcular(), mas = c.mas || c.cortes.some(k => k.tipo === 'pase');
   const fila = (p, i) => `
     <tr>
       <td><input type="date" data-h="calc-per" data-i="${i}" data-k="desde" value="${p.desde}" aria-label="Desde"></td>
@@ -225,13 +238,20 @@ function vCalculadora() {
       <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}">
         <small class="auto" id="calc-cese-auto" ${c.cese && c.ceseAuto ? '' : 'hidden'}>Calculada automáticamente. Podés cambiarla.</small></label>
     </div>
-    ${c.cortes.length ? `<div class="cortes"><h3>Cortes en la carrera municipal</h3>
-      ${c.cortes.map((k, i) => `<div class="fila-form">
+    ${c.cortes.length ? `<div class="cortes"><h3>Cambios en la carrera, en orden</h3>
+      ${c.cortes.map((k, i) => k.tipo === 'pase' ? `<div class="fila-form">
+        <label>Pasó a<input data-h="calc-corte" data-i="${i}" data-k="rep" value="${esc(k.rep)}" list="reparticiones"></label>
+        <label>Desde<input type="date" data-h="calc-corte" data-i="${i}" data-k="fecha" value="${k.fecha}"></label>
+        <button class="btn-peligro chico" data-h="calc-quitar-corte" data-i="${i}" aria-label="Quitar pase">✕</button></div>` : `<div class="fila-form">
         <label>Baja / renuncia<input type="date" data-h="calc-corte" data-i="${i}" data-k="baja" value="${k.baja}"></label>
         <label>Reingreso<input type="date" data-h="calc-corte" data-i="${i}" data-k="reingreso" value="${k.reingreso}"></label>
         <button class="btn-peligro chico" data-h="calc-quitar-corte" data-i="${i}" aria-label="Quitar corte">✕</button></div>`).join('')}
+      <datalist id="reparticiones"><option>${REP_HCD}</option><option>${REP_MUNI}</option></datalist>
     </div>` : ''}
-    <button class="mas-opciones" data-h="calc-corte-agregar">+ Agregar un corte <small>renunció o lo dieron de baja y después volvió al municipio</small></button>
+    <div class="fila">
+      <button class="mas-opciones" data-h="calc-corte-agregar">+ Agregar un corte <small>renunció y después volvió</small></button>
+      <button class="mas-opciones" data-h="calc-pase-agregar">+ Pase a otra repartición <small>por ejemplo del Ejecutivo al HCD</small></button>
+    </div>
     <div class="dos">
       <label>Apellido y nombre<input data-h="calc" data-k="nombre" value="${esc(c.nombre)}"></label>
       <label>Legajo<input data-h="calc" data-k="legajo" value="${esc(c.legajo)}"></label>
@@ -306,7 +326,7 @@ function imprimirCalc() {
     <h1>Cálculo de periodos jubilatorios</h1>
     <p><b>Apellido y nombre:</b> ${esc(c.nombre)} &nbsp; <b>Legajo:</b> ${esc(c.legajo)}</p>
     <p><b>Fecha de nacimiento:</b> ${fechaTexto(c.nac)} &nbsp; <b>Fecha de ingreso al municipio:</b> ${fechaTexto(c.ingreso)} &nbsp; <b>Fecha de cese:</b> ${fechaTexto(c.cese)}</p>
-    ${c.cortes.length ? `<p><b>Cortes en la carrera municipal:</b> ${c.cortes.map(k => `baja ${fechaTexto(k.baja)}, reingreso ${fechaTexto(k.reingreso)}`).join('; ')}</p>` : ''}
+    ${c.cortes.length ? `<p><b>Cambios en la carrera:</b> ${c.cortes.map(k => k.tipo === 'pase' ? `pase a ${esc(k.rep)} desde ${fechaTexto(k.fecha)}` : `baja ${fechaTexto(k.baja)}, reingreso ${fechaTexto(k.reingreso)}`).join('; ')}</p>` : ''}
     <p><b>Edad al cese:</b> ${r.edad ? ymdTexto(r.edad) : '—'} &nbsp; <b>Antigüedad en el municipio al cese:</b> ${r.antig ? ymdTexto(r.antig) : '—'}</p>
     <p><b>Tipo de jubilación:</b> ${esc(c.tipo)} &nbsp; <b>Mejor cargo:</b> ${esc(c.mejorCargo)}</p>
     <table><thead><tr><th>Desde</th><th>Hasta</th><th>Repartición</th><th>Calidad</th><th>Caja</th><th>Simult.</th><th>Años</th><th>Meses</th><th>Días</th></tr></thead><tbody>${filas}</tbody></table>
@@ -624,7 +644,7 @@ function mostrarAutocompletado() {
   const poner = (sel, v) => { const el = $(sel); if (el && el !== activo && el.value !== (v || '')) el.value = v || ''; };
   poner('[data-h="calc"][data-k="cese"]', c.cese);
   poner('[data-h="calc"][data-k="tipo"]', c.tipo);
-  c.periodos.forEach((p, i) => { if (p.auto) { poner(`[data-h="calc-per"][data-i="${i}"][data-k="desde"]`, p.desde); poner(`[data-h="calc-per"][data-i="${i}"][data-k="hasta"]`, p.hasta); } });
+  c.periodos.forEach((p, i) => { if (p.auto) { ['desde', 'hasta', 'rep'].forEach(k => poner(`[data-h="calc-per"][data-i="${i}"][data-k="${k}"]`, p[k])); } });
   const aviso = $('#calc-cese-auto'); if (aviso) aviso.hidden = !(c.cese && c.ceseAuto);
   refrescarCalc();
 }
@@ -650,7 +670,8 @@ document.addEventListener('click', async e => {
     case 'calc-agregar': herr.calc.periodos.push(nuevoPeriodo()); break;
     case 'calc-agregar-sim': herr.calc.periodos.push(nuevoPeriodo(true)); break;
     case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;
-    case 'calc-corte-agregar': herr.calc.cortes.push({ baja: '', reingreso: '' }); autocompletarCalc(); break;
+    case 'calc-corte-agregar': herr.calc.cortes.push({ tipo: 'corte', baja: '', reingreso: '' }); autocompletarCalc(); break;
+    case 'calc-pase-agregar': herr.calc.cortes.push({ tipo: 'pase', rep: REP_HCD, fecha: '' }); autocompletarCalc(); break;
     case 'calc-quitar-corte': herr.calc.cortes.splice(i, 1); autocompletarCalc(); break;
     case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = nuevaCalc(); break;
     case 'calc-mas': herr.calc.mas = !herr.calc.mas; break;
