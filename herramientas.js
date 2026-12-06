@@ -19,16 +19,35 @@ const herr = {
 // el tipo de jubilación y el primer periodo (ingreso → cese). Lo que se edita a mano deja de ser automático.
 function nuevaCalc() {
   return { nombre: '', legajo: '', nac: '', ingreso: '', cese: '', tipo: '', mejorCargo: '', mas: false,
-    ceseAuto: true, tipoAuto: true, periodos: [{ ...nuevoPeriodo(), auto: true }] };
+    ceseAuto: true, tipoAuto: true, cortes: [], periodos: [{ ...nuevoPeriodo(), auto: true }] };
+}
+// Días que estuvo fuera del municipio (entre cada baja y su reingreso).
+function diasDeCortes(c) {
+  return c.cortes.reduce((t, k) => {
+    const a = aFechaLocal(k.baja), b = aFechaLocal(k.reingreso);
+    if (!a || !b) return t;
+    const d = Math.round((new Date(b.y, b.m - 1, b.d) - new Date(a.y, a.m - 1, a.d)) / 86400000) - 1;
+    return d > 0 ? t + d : t;
+  }, 0);
 }
 function autocompletarCalc() {
-  const c = herr.calc, e = estimarJubilacion(c.nac, c.ingreso);
+  const c = herr.calc, e = estimarJubilacion(c.nac, c.ingreso, diasDeCortes(c));
   if (e && e.primera) {
     if (c.ceseAuto) c.cese = e.primera === 'ordinaria' ? e.ordinaria : e.edadAvanzada;
     if (c.tipoAuto) c.tipo = e.primera === 'ordinaria' ? 'Jubilación ordinaria' : 'Jubilación por edad avanzada';
   }
-  const p0 = c.periodos[0];
-  if (p0 && p0.auto) { p0.desde = c.ingreso; p0.hasta = c.cese; }
+  // Los periodos automáticos son los tramos en el municipio: ingreso → 1.ª baja, reingreso → 2.ª baja, … → cese.
+  const auto = c.periodos.filter(p => p.auto), manuales = c.periodos.filter(p => !p.auto);
+  if (!auto.length && manuales.length && !c.ingreso) return;
+  if (c.municipioManual) return;
+  const tramos = [];
+  for (let i = 0; i <= c.cortes.length; i++) {
+    const anterior = auto[i] || { ...nuevoPeriodo(), auto: true };
+    anterior.desde = i === 0 ? c.ingreso : c.cortes[i - 1].reingreso;
+    anterior.hasta = i === c.cortes.length ? c.cese : c.cortes[i].baja;
+    tramos.push(anterior);
+  }
+  c.periodos = [...tramos, ...manuales];
 }
 function nuevoPeriodo(sim = false) { return { desde: '', hasta: '', rep: 'Municipalidad de Florencio Varela', calidad: '', caja: 'IPS', sim }; }
 function nuevaCert() {
@@ -131,14 +150,21 @@ const masTarde = (a, b) => (!a ? b : !b ? a : a > b ? a : b);
 // Estimación con el régimen general del Decreto-Ley 9650/80:
 // ordinaria = 60 años de edad y 35 de servicio; edad avanzada = 65 años y 10 de aportes al IPS.
 // Cuenta el servicio desde el ingreso al municipio, sin cortes. No contempla regímenes especiales.
-function estimarJubilacion(nac, ingreso) {
+// Fecha en que se completan N años de servicio desde el ingreso, corrida por los días fuera del municipio.
+function finDeMesConServicio(ingreso, anios, diasFuera) {
+  const f = aFechaLocal(ingreso);
+  if (!f) return null;
+  const d = new Date(f.y + anios, f.m - 1, f.d + (diasFuera || 0));
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(diasDelMes(d.getFullYear(), d.getMonth() + 1))}`;
+}
+function estimarJubilacion(nac, ingreso, diasFuera = 0) {
   if (!aFechaLocal(nac)) return null;
   const e60 = finDeMesAlCumplir(nac, 60), e65 = finDeMesAlCumplir(nac, 65);
-  const s35 = finDeMesAlCumplir(ingreso, 35), s10 = finDeMesAlCumplir(ingreso, 10);
+  const s35 = finDeMesConServicio(ingreso, 35, diasFuera), s10 = finDeMesConServicio(ingreso, 10, diasFuera);
   const ordinaria = ingreso ? masTarde(e60, s35) : null;
   const edadAvanzada = ingreso ? masTarde(e65, s10) : null;
   const primera = ordinaria && edadAvanzada ? (ordinaria <= edadAvanzada ? 'ordinaria' : 'edad') : null;
-  return { e60, e65, s35, ordinaria, edadAvanzada, primera };
+  return { e60, e65, s35, ordinaria, edadAvanzada, primera, diasFuera };
 }
 
 // Porcentaje del haber según el Decreto-Ley 9650/80 (régimen general):
@@ -171,7 +197,9 @@ function calcular() {
   const validos = (sim) => c.periodos.map((p, i) => ({ p, t: filas[i] })).filter(x => x.p.sim === sim && x.t && !x.t.error).map(x => x.t);
   const total = sumar(validos(false)), simult = sumar(validos(true));
   const neto = enDias(total) - enDias(simult);
-  const r = { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese), antig: edad(c.ingreso, c.cese), est: estimarJubilacion(c.nac, c.ingreso) };
+  const tramosMuni = c.periodos.map((p, i) => ({ p, t: filas[i] })).filter(x => x.p.auto && x.t && !x.t.error).map(x => x.t);
+  const antig = c.cortes.length ? (tramosMuni.length ? sumar(tramosMuni) : null) : edad(c.ingreso, c.cese);
+  const r = { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese), antig, est: estimarJubilacion(c.nac, c.ingreso, diasDeCortes(c)) };
   r.haber = porcentajeHaber(c, r);
   return r;
 }
@@ -197,6 +225,13 @@ function vCalculadora() {
       <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}">
         <small class="auto" id="calc-cese-auto" ${c.cese && c.ceseAuto ? '' : 'hidden'}>Calculada automáticamente. Podés cambiarla.</small></label>
     </div>
+    ${c.cortes.length ? `<div class="cortes"><h3>Cortes en la carrera municipal</h3>
+      ${c.cortes.map((k, i) => `<div class="fila-form">
+        <label>Baja / renuncia<input type="date" data-h="calc-corte" data-i="${i}" data-k="baja" value="${k.baja}"></label>
+        <label>Reingreso<input type="date" data-h="calc-corte" data-i="${i}" data-k="reingreso" value="${k.reingreso}"></label>
+        <button class="btn-peligro chico" data-h="calc-quitar-corte" data-i="${i}" aria-label="Quitar corte">✕</button></div>`).join('')}
+    </div>` : ''}
+    <button class="mas-opciones" data-h="calc-corte-agregar">+ Agregar un corte <small>renunció o lo dieron de baja y después volvió al municipio</small></button>
     <div class="dos">
       <label>Apellido y nombre<input data-h="calc" data-k="nombre" value="${esc(c.nombre)}"></label>
       <label>Legajo<input data-h="calc" data-k="legajo" value="${esc(c.legajo)}"></label>
@@ -208,7 +243,7 @@ function vCalculadora() {
       <datalist id="tipos-jub"><option>Jubilación ordinaria</option><option>Jubilación por edad avanzada</option><option>Jubilación por invalidez</option></datalist>
     </div>` : ''}
     <h3>Periodos de servicio</h3>
-    <p class="sub">Si trabajó en otro lugar o tuvo cortes, agregá esos periodos. Los simultáneos se descuentan solos.</p>
+    <p class="sub">Los tramos en el municipio (marcados "auto") salen del ingreso, los cortes y el cese. Si trabajó en otro lugar, agregá esos periodos. Los simultáneos se descuentan solos.</p>
     <div class="tabla-wrap"><table class="tabla tabla-form">
       <thead><tr><th>Desde</th><th>Hasta</th>${mas ? '<th>Repartición</th><th>Calidad</th><th>Caja</th>' : ''}<th>Simult.</th><th>Total</th><th></th></tr></thead>
       <tbody>${c.periodos.map(fila).join('')}</tbody>
@@ -253,7 +288,7 @@ function bloqueEstimacion(e) {
       ${fila('Cumple 60 años', e.e60)}${fila('Cumple 65 años', e.e65)}${fila('Cumple 35 años de servicio en el municipio', e.s35)}
       ${fila('Jubilación ordinaria (60 años y 35 de servicio)', e.ordinaria, e.primera === 'ordinaria')}
       ${fila('Jubilación por edad avanzada (65 años y 10 de aportes)', e.edadAvanzada, e.primera === 'edad')}
-      <p class="sub">Es una estimación: cuenta el servicio desde el ingreso al municipio sin cortes. No incluye servicios en otras cajas ni regímenes especiales (salud, docentes, tareas insalubres), que pueden adelantar la fecha. Confirmar siempre con el legajo.</p>
+      <p class="sub">Es una estimación: cuenta el servicio desde el ingreso al municipio${e.diasFuera ? `, descontando ${e.diasFuera} días fuera por los cortes cargados` : ' sin cortes'}. No incluye servicios en otras cajas ni regímenes especiales (salud, docentes, tareas insalubres), que pueden adelantar la fecha. Confirmar siempre con el legajo.</p>
     </div>`;
 }
 function refrescarCalc() {
@@ -271,6 +306,7 @@ function imprimirCalc() {
     <h1>Cálculo de periodos jubilatorios</h1>
     <p><b>Apellido y nombre:</b> ${esc(c.nombre)} &nbsp; <b>Legajo:</b> ${esc(c.legajo)}</p>
     <p><b>Fecha de nacimiento:</b> ${fechaTexto(c.nac)} &nbsp; <b>Fecha de ingreso al municipio:</b> ${fechaTexto(c.ingreso)} &nbsp; <b>Fecha de cese:</b> ${fechaTexto(c.cese)}</p>
+    ${c.cortes.length ? `<p><b>Cortes en la carrera municipal:</b> ${c.cortes.map(k => `baja ${fechaTexto(k.baja)}, reingreso ${fechaTexto(k.reingreso)}`).join('; ')}</p>` : ''}
     <p><b>Edad al cese:</b> ${r.edad ? ymdTexto(r.edad) : '—'} &nbsp; <b>Antigüedad en el municipio al cese:</b> ${r.antig ? ymdTexto(r.antig) : '—'}</p>
     <p><b>Tipo de jubilación:</b> ${esc(c.tipo)} &nbsp; <b>Mejor cargo:</b> ${esc(c.mejorCargo)}</p>
     <table><thead><tr><th>Desde</th><th>Hasta</th><th>Repartición</th><th>Calidad</th><th>Caja</th><th>Simult.</th><th>Años</th><th>Meses</th><th>Días</th></tr></thead><tbody>${filas}</tbody></table>
@@ -588,8 +624,7 @@ function mostrarAutocompletado() {
   const poner = (sel, v) => { const el = $(sel); if (el && el !== activo && el.value !== (v || '')) el.value = v || ''; };
   poner('[data-h="calc"][data-k="cese"]', c.cese);
   poner('[data-h="calc"][data-k="tipo"]', c.tipo);
-  const p0 = c.periodos[0];
-  if (p0 && p0.auto) { poner('[data-h="calc-per"][data-i="0"][data-k="desde"]', p0.desde); poner('[data-h="calc-per"][data-i="0"][data-k="hasta"]', p0.hasta); }
+  c.periodos.forEach((p, i) => { if (p.auto) { poner(`[data-h="calc-per"][data-i="${i}"][data-k="desde"]`, p.desde); poner(`[data-h="calc-per"][data-i="${i}"][data-k="hasta"]`, p.hasta); } });
   const aviso = $('#calc-cese-auto'); if (aviso) aviso.hidden = !(c.cese && c.ceseAuto);
   refrescarCalc();
 }
@@ -615,6 +650,8 @@ document.addEventListener('click', async e => {
     case 'calc-agregar': herr.calc.periodos.push(nuevoPeriodo()); break;
     case 'calc-agregar-sim': herr.calc.periodos.push(nuevoPeriodo(true)); break;
     case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;
+    case 'calc-corte-agregar': herr.calc.cortes.push({ baja: '', reingreso: '' }); autocompletarCalc(); break;
+    case 'calc-quitar-corte': herr.calc.cortes.splice(i, 1); autocompletarCalc(); break;
     case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = nuevaCalc(); break;
     case 'calc-mas': herr.calc.mas = !herr.calc.mas; break;
     case 'calc-puros-auto': delete herr.calc.purosManual; break;
@@ -654,10 +691,11 @@ document.addEventListener('input', e => {
     if (k === 'tipo') herr.calc.tipoAuto = !valor;
     refrescarCalc();
   }
+  else if (h === 'calc-corte') { herr.calc.cortes[i][k] = valor; }
   else if (h === 'calc-per') {
     const p = herr.calc.periodos[i];
     p[k] = valor;
-    if (k === 'desde' || k === 'hasta') p.auto = false;
+    if ((k === 'desde' || k === 'hasta') && p.auto) { herr.calc.municipioManual = true; herr.calc.periodos.forEach(x => { x.auto = false; }); }
     refrescarCalc();
   }
   else if (h === 'cert') herr.cert[k] = valor;
@@ -671,7 +709,7 @@ document.addEventListener('change', async e => {
   const el = e.target, h = el.dataset?.h;
   if (h === 'calc-puros') { herr.calc.purosManual = el.checked; refrescarCalc(); return; }
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
-  if (h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) { autocompletarCalc(); mostrarAutocompletado(); return; }
+  if ((h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) || h === 'calc-corte') { autocompletarCalc(); mostrarAutocompletado(); return; }
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
   if (h === 'dec-archivo' || h === 'pad-archivo') {
     const files = [...el.files];
