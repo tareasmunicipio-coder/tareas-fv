@@ -4,6 +4,8 @@
    no se suben a ningún servidor ni se guardan en la base. Al cerrar o recargar
    la página, los datos cargados acá desaparecen. */
 
+// [dirección, título, ícono, nombre corto para el menú]
+const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const REP_MUNI = 'Municipalidad de Florencio Varela (Ejecutivo)';
 const REP_HCD = 'Honorable Concejo Deliberante de Florencio Varela (HCD)';
@@ -430,7 +432,7 @@ function pasarDecretos() {
   });
   herr.dec.sel.clear();
   herr.tab = 'certificacion';
-  render();
+  if (location.hash !== '#/herramientas/certificacion') location.hash = '#/herramientas/certificacion'; else render();
   toast(`${elegidos.length} decreto${elegidos.length > 1 ? 's' : ''} agregado${elegidos.length > 1 ? 's' : ''} al detalle de carrera. Revisá y ajustá la redacción.`);
 }
 
@@ -609,7 +611,7 @@ function diasDesdeRespaldo() {
 function avisoRespaldo() {
   const d = diasDesdeRespaldo();
   if (d !== null && d < 7) return '';
-  return `<p class="alerta-txt">${d === null ? 'No hay registro de copias de seguridad en esta computadora.' : `Hace ${d} días que no se hace una copia de seguridad.`} <a href="#/herramientas" data-h="ir-respaldo">Ver cómo hacerla</a></p>`;
+  return `<p class="alerta-txt">${d === null ? 'No hay registro de copias de seguridad en esta computadora.' : `Hace ${d} días que no se hace una copia de seguridad.`} <a href="#/herramientas/respaldo">Ver cómo hacerla</a></p>`;
 }
 function vRespaldo() {
   const d = diasDesdeRespaldo();
@@ -627,13 +629,15 @@ function vRespaldo() {
 
 // =====================================================================
 // Vista principal de Herramientas
+// Cada herramienta tiene su dirección (#/herramientas/calculadora, …) y aparece
+// como submenú debajo de "Herramientas" en el menú lateral.
 // =====================================================================
 function vHerramientas() {
-  const tabs = [['calculadora', 'Calculadora de servicios'], ['decretos', 'Buscador de decretos'], ['certificacion', 'Certificación año por año'], ['padrones', 'Padrones por año'], ['respaldo', 'Copias de seguridad']];
   const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, padrones: vPadrones, respaldo: vRespaldo };
+  const actual = HERR_TABS.find(([id]) => id === herr.tab);
   return `
-    <div class="cabecera"><div><h1>Herramientas</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.</p></div></div>
-    <div class="tabs">${tabs.map(([id, t]) => `<button class="tab ${herr.tab === id ? 'act' : ''}" data-h="tab" data-k="${id}">${t}</button>`).join('')}</div>
+    <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.</p></div></div>
+    <div class="tabs solo-movil">${HERR_TABS.map(([id, t]) => `<a class="tab ${herr.tab === id ? 'act' : ''}" href="#/herramientas/${id}">${t}</a>`).join('')}</div>
     <section class="bloque herramienta form">${vistas[herr.tab]()}</section>`;
 }
 
@@ -665,8 +669,7 @@ document.addEventListener('click', async e => {
   if (!b || b.matches('input')) return;
   const h = b.dataset.h, i = Number(b.dataset.i), k = b.dataset.k, l = b.dataset.l;
   switch (h) {
-    case 'tab': herr.tab = k; break;
-    case 'ir-respaldo': e.preventDefault(); herr.tab = 'respaldo'; if (ruta() !== 'herramientas') { location.hash = '#/herramientas'; return; } break;
+    case 'tab': location.hash = `#/herramientas/${k}`; return;
     case 'calc-agregar': herr.calc.periodos.push(nuevoPeriodo()); break;
     case 'calc-agregar-sim': herr.calc.periodos.push(nuevoPeriodo(true)); break;
     case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;

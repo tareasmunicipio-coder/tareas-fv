@@ -217,3 +217,19 @@ dialog::backdrop { background: rgba(15, 30, 50, .5); }
 }
 .cortes { display: grid; gap: 8px; } .cortes h3 { margin: 0; } .cortes .fila-form label { flex: 1 1 180px; }
 .cortes .fila-form { align-items: flex-end; } .cortes .fila-form input { flex: none; }
+
+/* ---- submenú de Herramientas ---- */
+.eyebrow { margin: 0; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--sub); }
+.nav-grupo { display: contents; }
+.nav-flecha, .nav-sub { display: none !important; }
+a.tab { text-decoration: none; }
+@media (min-width: 900px) {
+  .solo-movil { display: none; }
+  .nav-grupo { display: flex; align-items: center; gap: 2px; }
+  .nav-grupo > a { flex: 1; }
+  .nav-flecha { display: grid !important; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 6px; background: none; color: var(--sub); cursor: pointer; font-size: 1rem; }
+  .nav-flecha:hover { background: var(--azul-claro); color: var(--azul); }
+  .nav-sub:not([hidden]) { display: flex !important; flex-direction: column; gap: 2px; margin: 0 0 4px 18px; padding-left: 10px; border-left: 2px solid var(--borde); }
+  .nav .nav-sub a { font-size: .86rem; padding: 7px 10px; }
+  .nav .nav-sub a .ico { font-size: .95rem; width: 16px; text-align: center; }
+}

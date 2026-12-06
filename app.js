@@ -152,7 +152,8 @@ function render() {
   if (!sesion) { app.className = ''; app.innerHTML = vLogin(); return; }
   if (!me() || !me().activo) { app.className = ''; app.innerHTML = vSinPerfil(); return; }
   if (me().debeCambiarClave) { app.className = ''; app.innerHTML = vClaveNueva(true); return; }
-  let r = ruta();
+  let [r, sub] = ruta().split('/');
+  if (r === 'herramientas' && HERR_TABS.some(([id]) => id === sub)) herr.tab = sub;
   const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, novedades: vNovedades, equipo: vEquipo, herramientas: vHerramientas };
   if (!vistas[r] || (r === 'equipo' && !veTodo()) || (r === 'herramientas' && !usaHerramientas())) r = 'inicio';
   const sinLeer = notasVisibles().filter(noLeida).length;
@@ -170,8 +171,14 @@ function render() {
         <button class="btn-sec chico" data-a="salir">Salir</button>
       </div>
     </header>
-    <nav class="nav">${links.map(([id, t, i, corto]) => `
-      <a href="#/${id}" class="${r === id ? 'act' : ''}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}</a>`).join('')}
+    <nav class="nav">${links.map(([id, t, i, corto]) => {
+      const a = `<a href="#/${id === 'herramientas' ? `herramientas/${herr.tab}` : id}" class="${r === id ? 'act' : ''}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}</a>`;
+      if (id !== 'herramientas') return a;
+      // Herramientas despliega sus secciones debajo (en la computadora; en el celular van arriba de la página).
+      const abierto = r === 'herramientas' ? ui.herrAbierto !== false : !!ui.herrAbierto;
+      return `<div class="nav-grupo">${a}<button class="nav-flecha" data-a="herr-toggle" aria-expanded="${abierto}" aria-label="${abierto ? 'Ocultar' : 'Mostrar'} herramientas">${abierto ? '▴' : '▾'}</button></div>
+        <div class="nav-sub" ${abierto ? '' : 'hidden'}>${HERR_TABS.map(([hid, , hi, hc]) => `<a href="#/herramientas/${hid}" class="${r === 'herramientas' && herr.tab === hid ? 'act' : ''}"><span class="ico">${hi}</span><span>${hc}</span></a>`).join('')}</div>`;
+    }).join('')}
     </nav>
     <main class="main">${vistas[r]()}</main>`;
 }
@@ -710,6 +717,11 @@ document.addEventListener('click', async e => {
       if (!confirm('¿Eliminar esta checklist?')) return;
       await guardar(sb.from('checklists').delete().eq('id', id), 'Checklist eliminada'); return;
     case 'editar-persona': formPersona(db.users.find(u => u.id === id)); return;
+    case 'herr-toggle': {
+      const enHerr = ruta().startsWith('herramientas');
+      const abierto = enHerr ? ui.herrAbierto !== false : !!ui.herrAbierto;
+      ui.herrAbierto = !abierto; render(); return;
+    }
     case 'nueva-nov': formNovedad(); return;
     case 'nov-mas': { const m = $('#nov-mas'); m.hidden = !m.hidden; b.innerHTML = m.hidden ? '▾ Más opciones <small>origen, responsable y observación</small>' : '▴ Menos opciones'; return; }
     case 'nov-estado': ui.novEstado = b.dataset.v; render(); return;
