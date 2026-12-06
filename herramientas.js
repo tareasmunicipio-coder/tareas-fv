@@ -393,32 +393,146 @@ function buscarDecretos() {
 const dispTexto = v => v instanceof Date ? `${z(v.getDate())}/${z(v.getMonth() + 1)}/${v.getFullYear()}` : celdaTexto(v);
 const clave = f => `${f.archivo}|${f.hoja}|${f.decreto}|${f.obs}`;
 
+// ---------- Carpeta de decretos escaneados (Legislación) ----------
+// Se elige la carpeta una vez (puede ser una carpeta de red, por ejemplo Z:\Legislación).
+// El sistema solo lee los nombres de los archivos para encontrarlos; abre el que se pide en una pestaña
+// para imprimir. No copia ni sube nada. Como lee la carpeta en el momento, siempre está al día.
+const EXT_ESCANEO = /\.(pdf|jpe?g|png|tiff?|docx?)$/i;
+herr.carpeta = { nombre: '', archivos: [], guardada: false, cargando: false };
+
+function idb() {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open('tareasfv', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('carpetas');
+    r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  });
+}
+async function idbGuardar(clave, valor) { const db = await idb(); return new Promise(ok => { const t = db.transaction('carpetas', 'readwrite'); t.objectStore('carpetas').put(valor, clave); t.oncomplete = ok; }); }
+async function idbLeer(clave) { const db = await idb(); return new Promise(ok => { const r = db.transaction('carpetas').objectStore('carpetas').get(clave); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); }
+
+const gruposNumeros = nombre => (nombre.replace(/\.[^.]+$/, '').match(/\d+/g) || []).map(n => n.replace(/^0+(?=\d)/, ''));
+async function indexarCarpeta(dir, ruta = '', lista = [], nivel = 0) {
+  if (nivel > 6 || lista.length > 30000) return lista;
+  for await (const [nombre, h] of dir.entries()) {
+    if (h.kind === 'directory') await indexarCarpeta(h, `${ruta}${nombre}/`, lista, nivel + 1);
+    else if (EXT_ESCANEO.test(nombre)) lista.push({ nombre, ruta: ruta + nombre, abrir: () => h.getFile(), nums: gruposNumeros(nombre) });
+  }
+  return lista;
+}
+async function usarCarpeta(dir) {
+  herr.carpeta.cargando = true; render();
+  try {
+    herr.carpeta.archivos = await indexarCarpeta(dir);
+    herr.carpeta.nombre = dir.name;
+    try { await idbGuardar('legislacion', dir); herr.carpeta.guardada = true; } catch (e) { /* el navegador no permite recordarla */ }
+    toast(`${herr.carpeta.archivos.length} archivos encontrados en la carpeta`);
+  } catch (e) { toast('No se pudo leer la carpeta: ' + (e.message || e)); }
+  herr.carpeta.cargando = false; render();
+}
+async function elegirCarpeta() {
+  if (!window.showDirectoryPicker) { $('#carpeta-input')?.click(); return; }   // otros navegadores: selector clásico
+  try { await usarCarpeta(await window.showDirectoryPicker({ id: 'legislacion', mode: 'read' })); }
+  catch (e) { if (e.name !== 'AbortError') toast('No se pudo abrir la carpeta'); }
+}
+async function reabrirCarpeta() {
+  const dir = await idbLeer('legislacion');
+  if (!dir) { elegirCarpeta(); return; }
+  if ((await dir.queryPermission({ mode: 'read' })) !== 'granted' && (await dir.requestPermission({ mode: 'read' })) !== 'granted') { toast('Hace falta dar permiso para leer la carpeta'); return; }
+  usarCarpeta(dir);
+}
+idbLeer('legislacion').then(d => { if (d) { herr.carpeta.guardada = true; herr.carpeta.nombreGuardado = d.name; } }).catch(() => {});
+
+// Archivos de la carpeta que corresponden a un decreto: el número tiene que aparecer en el nombre;
+// si además aparece el año (2025 o 25), va primero.
+function archivosDeDecreto(numero, anio) {
+  const n = soloDigitos(numero).replace(/^0+(?=\d)/, '');
+  if (!n) return [];
+  const a4 = soloDigitos(anio), a2 = a4.slice(-2);
+  return herr.carpeta.archivos.filter(f => f.nums.includes(n))
+    .map(f => ({ f, puntos: a4 && (f.nums.includes(a4) || f.nums.includes(a2)) ? 2 : 1 }))
+    .sort((x, y) => y.puntos - x.puntos).map(x => x.f);
+}
+async function abrirEscaneo(ruta) {
+  const f = herr.carpeta.archivos.find(x => x.ruta === ruta);
+  if (!f) return;
+  const w = window.open('', '_blank');           // se abre ya, para que el navegador no la bloquee
+  try { const file = await f.abrir(); const url = URL.createObjectURL(file); if (w) w.location = url; else window.location = url; }
+  catch (e) { if (w) w.close(); toast('No se pudo abrir el archivo. Probá "Actualizar" la carpeta.'); }
+}
+
+// Pedido por mail de los decretos que no están escaneados.
+const MAIL_KEY = 'tareasfv_mail_legislacion';
+function pedirPorMail(decretos) {
+  let para = '';
+  try { para = localStorage.getItem(MAIL_KEY) || ''; } catch (e) { /* nada */ }
+  if (!para) {
+    para = (prompt('¿A qué mail se piden los decretos? (Legislación / Archivo). Queda guardado en esta computadora.') || '').trim();
+    if (!para) return;
+    try { localStorage.setItem(MAIL_KEY, para); } catch (e) { /* nada */ }
+  }
+  const lineas = decretos.map(d => `- Decreto N.º ${d.decreto}${d.anio ? '/' + d.anio : ''}${d.mes ? ` (${String(d.mes).toLowerCase()} ${d.anio})` : ''}`).join('\n');
+  const cuerpo = `Hola, ¿me podrían enviar escaneados los siguientes decretos?\n\n${lineas}\n\nMuchas gracias.\nDirección General de Delegación Previsional`;
+  location.href = `mailto:${encodeURIComponent(para)}?subject=${encodeURIComponent('Pedido de decretos escaneados')}&body=${encodeURIComponent(cuerpo)}`;
+}
+
 function vDecretos() {
-  const d = herr.dec, res = buscarDecretos();
+  const d = herr.dec, k = herr.carpeta, res = buscarDecretos();
+  const hayAlgo = d.filas.length || k.archivos.length;
   return `
-    <p class="sub">Abrí uno o más Excel de decretos (por ejemplo "Decretos agosto 2025 en adelante"). Se leen en esta computadora y no se suben a ningún lado. Buscá por legajo, apellido y nombre, DNI o número de decreto.</p>
+    <h3>Decretos escaneados (carpeta de Legislación)</h3>
+    ${k.cargando ? '<p class="sub">Leyendo la carpeta…</p>' : k.archivos.length
+      ? `<p class="sub">Carpeta <b>${esc(k.nombre)}</b>: ${k.archivos.length} archivos. Se lee en el momento, así que siempre está al día.
+          <button class="link" data-h="carpeta-actualizar">Actualizar</button> · <button class="link" data-h="carpeta-elegir">Cambiar de carpeta</button></p>`
+      : `<p class="sub">Elegí una vez la carpeta donde están los decretos escaneados (puede ser una carpeta de red). El sistema busca el archivo de cada decreto y lo abre para imprimir. No copia ni sube nada.</p>
+         <div class="fila">${k.guardada ? `<button class="btn" data-h="carpeta-reabrir">Abrir la carpeta ${esc(k.nombreGuardado || '')}</button>` : ''}
+         <button class="${k.guardada ? 'btn-sec' : 'btn'}" data-h="carpeta-elegir">${k.guardada ? 'Elegir otra' : 'Elegir la carpeta'}</button></div>`}
+    <input type="file" id="carpeta-input" data-h="carpeta-input" webkitdirectory multiple hidden>
+    <h3>Control de decretos (Excel)</h3>
+    <p class="sub">Abrí uno o más Excel de decretos para buscar por legajo, nombre o DNI. Se leen en esta computadora y no se suben.</p>
     <label class="archivo">Abrir Excel de decretos<input type="file" accept=".xlsx,.xls,.ods,.csv" multiple data-h="dec-archivo"></label>
     ${d.archivos.length ? `<p class="sub">Cargados: ${d.archivos.map(esc).join(', ')} — ${d.filas.length} decretos. <button class="link" data-h="dec-limpiar">Quitar</button></p>` : ''}
-    ${d.filas.length ? `
-      <div class="fila"><input type="search" data-h="dec-q" value="${esc(d.q)}" placeholder="Ej.: 5766, Pérez Juan, 26843468" aria-label="Buscar decretos" class="buscador">
+    ${hayAlgo ? `
+      <h3>Buscar</h3>
+      <div class="fila"><input type="search" data-h="dec-q" value="${esc(d.q)}" placeholder="Ej.: 5766, Pérez Juan, 26843468, 1859" aria-label="Buscar decretos" class="buscador">
         <button class="btn" data-h="dec-buscar">Buscar</button></div>
       <div id="dec-res">${resultadosDecretos(res)}</div>` : ''}`;
 }
+function celdaEscaneo(f) {
+  if (!herr.carpeta.archivos.length) return '<small class="sub">Elegí la carpeta</small>';
+  const a = archivosDeDecreto(f.decreto, f.anio);
+  if (!a.length) return '<span class="rojo">No está</span>';
+  return a.slice(0, 2).map(x => `<button class="btn-sec chico" data-h="escaneo-abrir" data-k="${esc(x.ruta)}" title="${esc(x.ruta)}">Abrir</button>`).join(' ');
+}
 function resultadosDecretos(res) {
-  const d = herr.dec;
-  if (!d.q.trim()) return '';
-  if (!res.length) return '<p class="vacio">No se encontraron decretos. Probá con otra forma del nombre, o con el legajo.</p>';
+  const d = herr.dec, q = d.q.trim();
+  if (!q) return '';
+  const soloNum = /^\d+([\/-]\d{2,4})?$/.test(q.replace(/\s/g, ''));
+  // Archivos de la carpeta para un número de decreto escrito directamente (aunque no esté en el Excel).
+  let sueltos = '';
+  // Solo cuando el Excel no lo encontró (si no, un legajo se confundiría con un número de decreto).
+  if (soloNum && herr.carpeta.archivos.length && (!d.filas.length || !res.length)) {
+    const [num, anio] = q.replace(/\s/g, '').split(/[\/-]/);
+    const a = archivosDeDecreto(num, anio || '');
+    sueltos = a.length
+      ? `<p class="sub">En la carpeta de Legislación, con el número ${esc(num)}:</p><ul class="items">${a.slice(0, 10).map(x => `<li><button class="btn-sec chico" data-h="escaneo-abrir" data-k="${esc(x.ruta)}">Abrir</button> ${esc(x.ruta)}</li>`).join('')}</ul>`
+      : `<p class="sub">El decreto ${esc(q)} no está en la carpeta. <button class="link" data-h="mail-uno" data-k="${esc(q)}">Pedirlo por mail</button></p>`;
+  }
+  if (!d.filas.length) return sueltos || '<p class="vacio">Escribí un número de decreto para buscarlo en la carpeta.</p>';
+  if (!res.length) return sueltos + '<p class="vacio">No se encontraron decretos en el Excel. Probá con otra forma del nombre, o con el legajo.</p>';
+  const faltan = herr.carpeta.archivos.length ? res.filter(f => f.decreto && !archivosDeDecreto(f.decreto, f.anio).length) : [];
   return `
-    <p class="sub">${res.length} resultado${res.length > 1 ? 's' : ''}. Tildá los que respaldan la carrera y pasalos a la certificación.</p>
+    ${sueltos}
+    <p class="sub">${res.length} resultado${res.length > 1 ? 's' : ''} en el Excel. Tildá los que respaldan la carrera y pasalos a la certificación.</p>
     <div class="tabla-wrap"><table class="tabla">
-      <thead><tr><th></th><th>Decreto</th><th>Fecha</th><th>Detalle</th><th>Encontrado por</th></tr></thead>
+      <thead><tr><th></th><th>Decreto</th><th>Fecha</th><th>Detalle</th><th>Escaneado</th></tr></thead>
       <tbody>${res.map(f => `<tr>
         <td><input type="checkbox" data-h="dec-sel" data-k="${esc(clave(f))}" ${d.sel.has(clave(f)) ? 'checked' : ''} aria-label="Elegir decreto ${esc(f.decreto)}"></td>
-        <td><b>${esc(f.decreto)}</b>${f.anio ? `/${esc(f.anio)}` : ''}<br><small>${esc(f.hoja)}</small></td>
+        <td><b>${esc(f.decreto)}</b>${f.anio ? `/${esc(f.anio)}` : ''}<br><small>${esc(f.hoja)} · por ${f.por}</small></td>
         <td>${esc(dispTexto(f.disp) || [f.mes, f.anio].filter(Boolean).join(' '))}</td>
-        <td>${esc(f.obs)}</td><td><small>${f.por}</small></td></tr>`).join('')}</tbody>
+        <td>${esc(f.obs)}</td><td>${celdaEscaneo(f)}</td></tr>`).join('')}</tbody>
     </table></div>
-    <div class="acciones"><button class="btn" data-h="dec-pasar">Pasar elegidos a la certificación</button></div>`;
+    <div class="acciones"><button class="btn" data-h="dec-pasar">Pasar elegidos a la certificación</button>
+      ${faltan.length ? `<button class="btn-sec" data-h="mail-faltan">${faltan.length === 1 ? 'Pedir por mail el que no está escaneado' : `Pedir por mail los ${faltan.length} que no están escaneados`}</button>` : ''}</div>`;
 }
 function pasarDecretos() {
   const elegidos = herr.dec.filas.filter(f => herr.dec.sel.has(clave(f)));
@@ -683,6 +797,12 @@ document.addEventListener('click', async e => {
     case 'dec-buscar': { const el = $('[data-h="dec-q"]'); herr.dec.q = el ? el.value : ''; break; }
     case 'dec-limpiar': herr.dec = { archivos: [], filas: [], q: '', sel: new Set() }; break;
     case 'dec-pasar': pasarDecretos(); return;
+    case 'carpeta-elegir': elegirCarpeta(); return;
+    case 'carpeta-reabrir': reabrirCarpeta(); return;
+    case 'carpeta-actualizar': reabrirCarpeta(); return;
+    case 'escaneo-abrir': abrirEscaneo(k); return;
+    case 'mail-faltan': pedirPorMail(buscarDecretos().filter(f => f.decreto && !archivosDeDecreto(f.decreto, f.anio).length)); return;
+    case 'mail-uno': { const [num, anio] = k.replace(/\s/g, '').split(/[\/-]/); pedirPorMail([{ decreto: num, anio: anio || '' }]); return; }
     case 'cert-agregar': herr.cert[l].push(l === 'anios' ? { anio: '', basico: '', dif: '', esc: '', sac: '', pct: '14' } : l === 'carrera' ? { fecha: '', texto: '' } : l === 'bonif' ? { nombre: '', pct: '', desde: '', hasta: '' } : { pct: '14', desde: '', hasta: '' }); break;
     case 'cert-quitar': herr.cert[l].splice(i, 1); break;
     case 'cert-generar': {
@@ -735,6 +855,13 @@ document.addEventListener('change', async e => {
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
   if ((h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) || h === 'calc-corte') { autocompletarCalc(); mostrarAutocompletado(); return; }
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
+  if (h === 'carpeta-input') {
+    // Navegadores sin selector de carpetas: se reciben los archivos de la carpeta elegida.
+    herr.carpeta.archivos = [...el.files].filter(f => EXT_ESCANEO.test(f.name))
+      .map(f => ({ nombre: f.name, ruta: f.webkitRelativePath || f.name, abrir: async () => f, nums: gruposNumeros(f.name) }));
+    herr.carpeta.nombre = (el.files[0]?.webkitRelativePath || '').split('/')[0] || 'elegida';
+    toast(`${herr.carpeta.archivos.length} archivos encontrados en la carpeta`); render(); return;
+  }
   if (h === 'dec-archivo' || h === 'pad-archivo') {
     const files = [...el.files];
     if (!files.length) return;
