@@ -1,0 +1,50 @@
+# Puesta en marcha de Tareas FV con Supabase
+
+Pasos para dejar funcionando el login real y los datos compartidos. Se hacen una sola vez, en el proyecto de Supabase de FV (no en el de Sevilla Control).
+
+## 1. Crear la base de datos
+1. Supabase → **SQL Editor** → **New query**.
+2. Pegar todo el contenido de `supabase/esquema.sql` y tocar **Run**.
+3. Tiene que terminar con "Success. No rows returned".
+
+## 2. Cerrar el registro libre
+Supabase → **Authentication** → **Sign In / Providers** (o **Settings**):
+- Desactivar **Allow new users to sign up**.
+- En **Email**, desactivar **Confirm email** (los usuarios los creamos nosotros, no hace falta confirmación por mail).
+
+Así nadie puede crearse un usuario por su cuenta. Igual, cualquier usuario nuevo arranca **desactivado** hasta que dirección o soporte lo activa.
+
+## 3. Crear los usuarios
+Supabase → **Authentication** → **Users** → **Add user** → **Create new user**, una vez por persona:
+- **Email:** el mail de la persona.
+- **Password:** una contraseña provisoria (mínimo 8 caracteres).
+- Marcar **Auto Confirm User**.
+
+La contraseña provisoria se le pasa a cada persona en privado. Al entrar por primera vez, la web le pide que elija una propia.
+
+## 4. Activar al equipo y darle permisos
+1. Abrir `supabase/configurar-equipo.sql`, reemplazar los mails de ejemplo por los reales.
+2. Pegarlo en **SQL Editor** y tocar **Run**.
+3. La tabla del final tiene que mostrar a todos con `activo = true`.
+
+Después, dirección puede cambiar cargos, permisos y activar o desactivar personas desde la pantalla **Equipo** de la web.
+
+## 5. Dirección de la web
+Supabase → **Authentication** → **URL Configuration** → **Site URL**: `https://tareas-fv.vercel.app`
+
+## Si alguien se olvida la contraseña
+Por ahora Supabase no manda mails (habría que configurar un servidor de correo). Soporte entra a **Authentication → Users**, busca a la persona, **Reset password** / **Update user** y le pone una provisoria nueva. Para que la web le pida cambiarla al entrar, correr en SQL Editor:
+
+```sql
+update public.perfiles set debe_cambiar_clave = true where email = 'MAIL@ejemplo.com';
+```
+
+## Quién ve qué
+| Permiso | Ve | Puede |
+|---|---|---|
+| Dirección | Todo | Crear, editar y borrar todo; manejar el equipo |
+| Asigna tareas | Sus tareas y las que asignó | Crear tareas, notas y checklists; editar lo que creó |
+| Integrante | Sus tareas, notas para todos o para ella | Cambiar el estado de sus tareas, marcar notas leídas, tildar checklists |
+| Soporte | Todo | Manejar el equipo; no asigna tareas |
+
+Estas reglas están en la base de datos, no solo en la web: aunque alguien toque el código del navegador, la base no le deja ver ni cambiar lo que no le corresponde.

@@ -1,15 +1,14 @@
 'use strict';
-/* Tareas FV — versión de prueba.
-   Por ahora los datos se guardan en este navegador (localStorage).
-   En la etapa 2 esta capa se reemplaza por Supabase. */
+/* Tareas FV — Dirección General de Delegación Previsional.
+   Los datos se guardan en Supabase. Lo que cada persona puede ver y editar
+   lo deciden las reglas de la base (supabase/esquema.sql); la web solo
+   muestra u oculta botones para que sea cómodo. */
 
-const KEY = 'tareasfv_demo_v2';
-const SKEY = 'tareasfv_sesion';
+const sb = window.supabase.createClient(window.FV_CONFIG.url, window.FV_CONFIG.key);
 
 // ---------- utilidades ----------
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const uid = () => Math.random().toString(36).slice(2, 10);
 const z = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
 const hoy = () => ymd(new Date());
@@ -23,73 +22,98 @@ const fechaCorta = s => {
 };
 const fechaLarga = d => d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
 const fechaHora = iso => new Date(iso).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const iniciales = n => n.split(' ').filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join('');
+const iniciales = n => String(n || '?').split(' ').filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join('');
 
 const ESTADOS = { pendiente: 'Pendiente', en_curso: 'En curso', hecha: 'Realizada' };
 const PRIOS = { alta: 'Alta', media: 'Media', baja: 'Baja' };
 const ORDEN_PRIO = { alta: 0, media: 1, baja: 2 };
-
-// ---------- datos de ejemplo ----------
-function seed() {
-  const ahora = new Date().toISOString();
-  const users = [
-    { id: 'u1', nombre: 'Natalia Luro', rol: 'directora', area: 'Dirección General', email: 'directora@ejemplo.com' },
-    { id: 'u2', nombre: 'Jorge Ruiz', rol: 'integrante', area: 'Administración', email: 'jorge@ejemplo.com' },
-    { id: 'u3', nombre: 'Carla Díaz', rol: 'integrante', area: 'Mesa de Entradas', email: 'carla@ejemplo.com' },
-    { id: 'u4', nombre: 'Pablo Sosa', rol: 'integrante', area: 'Territorio', email: 'pablo@ejemplo.com' },
-  ];
-  const t = (titulo, descripcion, asignadoA, dias, prioridad, estado = 'pendiente') => ({
-    id: uid(), titulo, descripcion, asignadoA, fecha: masDias(dias), prioridad, estado,
-    creadoEn: ahora, completadoEn: estado === 'hecha' ? ahora : null, completadoPor: estado === 'hecha' ? asignadoA : null,
-  });
-  const tareas = [
-    t('Responder notas del Concejo Deliberante', 'Revisar las 3 notas ingresadas el viernes y preparar la respuesta.', 'u2', 0, 'alta'),
-    t('Actualizar planilla de expedientes', 'Cargar los expedientes ingresados esta semana.', 'u3', 0, 'media', 'en_curso'),
-    t('Relevamiento en el barrio', 'Visitar y registrar los pedidos de los vecinos.', 'u4', 0, 'alta'),
-    t('Preparar informe mensual', 'Resumen de actividades del mes para la Dirección.', 'u2', 1, 'media'),
-    t('Coordinar entrega de materiales', 'Confirmar horario con el depósito.', 'u4', 1, 'baja'),
-    t('Archivar documentación del mes pasado', '', 'u3', -2, 'baja'),
-    t('Reunión con delegados', 'Llevar el listado de pedidos pendientes.', 'u4', 5, 'media'),
-    t('Enviar listado de proveedores', '', 'u2', -1, 'media', 'hecha'),
-    t('Escanear actas firmadas', '', 'u3', -1, 'baja', 'hecha'),
-  ];
-  const n = (tipo, titulo, texto, para, leidaPor = []) => ({ id: uid(), tipo, titulo, texto, para, creadoEn: ahora, leidaPor });
-  const notas = [
-    n('advertencia', 'Cierre de expedientes', 'El jueves vence el plazo para cerrar los expedientes del mes. No lo dejen para último momento.', 'todos', ['u4']),
-    n('nota', 'Bienvenidos al sistema', 'A partir de ahora las tareas se asignan por acá. Cualquier duda, me consultan.', 'todos', ['u2', 'u3']),
-    n('nota', 'Informe mensual', 'Jorge, sumá al informe los números de atención al público.', 'u2'),
-    n('advertencia', 'Documentación incompleta', 'Carla, faltan firmas en dos actas de la semana pasada.', 'u3'),
-  ];
-  const cl = (titulo, para, items) => ({ id: uid(), titulo, para, creadoEn: ahora, items: items.map(texto => ({ id: uid(), texto, hecho: false, hechoPor: null })) });
-  const checklists = [
-    cl('Apertura de oficina', 'todos', ['Encender equipos y revisar el mail', 'Revisar mesa de entradas', 'Actualizar la agenda del día']),
-    cl('Preparar reunión del lunes', 'u2', ['Reservar la sala', 'Imprimir el orden del día', 'Confirmar asistentes']),
-  ];
-  return { users, tareas, notas, checklists };
-}
-
-function load() {
-  try { const s = localStorage.getItem(KEY); if (s) return JSON.parse(s); } catch (e) { /* sin almacenamiento */ }
-  return seed();
-}
-function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* sin almacenamiento */ } }
+const ROLES = { direccion: 'Dirección', asigna: 'Asigna tareas', integrante: 'Integrante', soporte: 'Soporte' };
+const TIPOS = {
+  general: 'General', jubilacion: 'Jubilación', pension: 'Pensión', negativa: 'Negativa IPS',
+  alta_sap: 'Alta SAP', baja_sap: 'Baja SAP', movimiento_sap: 'Movimiento SAP', decreto: 'Decreto',
+  certificacion: 'Certificación de servicios',
+};
 
 // ---------- estado ----------
-let db = load();
-let meId = null;
-try { meId = localStorage.getItem(SKEY); } catch (e) { /* nada */ }
-const ui = { tab: 'hoy', filtroPersona: 'todas' };
+let sesion = null;       // sesión de Supabase
+let db = vacio();        // datos visibles para esta persona
+let cargando = true;
+const ui = { tab: 'hoy', filtroPersona: 'todas', error: '' };
 
-const me = () => db.users.find(u => u.id === meId);
-const esDir = () => me()?.rol === 'directora';
+function vacio() { return { users: [], tareas: [], notas: [], checklists: [] }; }
+
+const me = () => db.users.find(u => u.id === sesion?.user?.id);
+const rol = () => me()?.rol;
+const esDir = () => rol() === 'direccion';
+const veTodo = () => rol() === 'direccion' || rol() === 'soporte';
+const puedeAsignar = () => rol() === 'direccion' || rol() === 'asigna';
+const esGestor = () => veTodo() || puedeAsignar();
 const nombre = id => id === 'todos' ? 'Todo el equipo' : (db.users.find(u => u.id === id)?.nombre ?? 'Sin asignar');
-const integrantes = () => db.users.filter(u => u.rol !== 'directora');
+const activos = () => db.users.filter(u => u.activo);
+const equipo = () => activos().filter(u => u.rol !== 'soporte');          // quienes pueden recibir tareas
+const puedeEditar = x => esDir() || x.creadoPor === me()?.id;
 
+// ---------- datos (Supabase) ----------
+async function recargar() {
+  const [p, t, n, l, c, i] = await Promise.all([
+    sb.from('perfiles').select('*').order('nombre'),
+    sb.from('tareas').select('*'),
+    sb.from('notas').select('*'),
+    sb.from('notas_leidas').select('*'),
+    sb.from('checklists').select('*'),
+    sb.from('checklist_items').select('*'),
+  ]);
+  const err = [p, t, n, l, c, i].find(r => r.error);
+  if (err) throw err.error;
+  const leidas = l.data || [];
+  db = {
+    users: (p.data || []).map(u => ({ id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, rol: u.rol, activo: u.activo, debeCambiarClave: u.debe_cambiar_clave })),
+    tareas: (t.data || []).map(x => ({
+      id: x.id, titulo: x.titulo, descripcion: x.descripcion, tipo: x.tipo, asignadoA: x.asignado_a, creadoPor: x.creado_por,
+      fecha: x.fecha, prioridad: x.prioridad, estado: x.estado, creadoEn: x.creado_en, completadoEn: x.completado_en, completadoPor: x.completado_por,
+    })),
+    notas: (n.data || []).map(x => ({
+      id: x.id, tipo: x.tipo, titulo: x.titulo, texto: x.texto, para: x.para ?? 'todos', creadoPor: x.creado_por, creadoEn: x.creado_en,
+      leidaPor: leidas.filter(r => r.nota_id === x.id).map(r => r.usuario_id),
+    })),
+    checklists: (c.data || []).map(x => ({
+      id: x.id, titulo: x.titulo, para: x.para ?? 'todos', creadoPor: x.creado_por, creadoEn: x.creado_en,
+      items: (i.data || []).filter(it => it.checklist_id === x.id).sort((a, b) => a.orden - b.orden)
+        .map(it => ({ id: it.id, texto: it.texto, hecho: it.hecho, hechoPor: it.hecho_por })),
+    })),
+  };
+}
+
+// Ejecuta una operación en la base; si falla avisa, y si sale bien recarga los datos.
+async function guardar(op, okMsg) {
+  const { error } = await op;
+  if (error) { toast(traducirError(error)); return false; }
+  try { await recargar(); } catch (e) { toast(traducirError(e)); }
+  render();
+  if (okMsg) toast(okMsg);
+  return true;
+}
+
+function traducirError(e) {
+  const m = String(e?.message || e || '');
+  if (/Invalid login credentials/i.test(m)) return 'Mail o contraseña incorrectos.';
+  if (/Password should be at least/i.test(m)) return 'La contraseña tiene que tener al menos 8 caracteres.';
+  if (/different from the old/i.test(m)) return 'La contraseña nueva tiene que ser distinta de la anterior.';
+  if (/row-level security|permission denied/i.test(m)) return 'No tenés permiso para hacer eso.';
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'No hay conexión. Revisá internet y probá de nuevo.';
+  return 'Algo salió mal: ' + m;
+}
+
+// ---------- selección de lo que se muestra ----------
 function tareasVisibles(conFiltro = true) {
-  let ts = db.tareas;
-  if (!esDir()) ts = ts.filter(t => t.asignadoA === meId);
-  else if (conFiltro && ui.filtroPersona !== 'todas') ts = ts.filter(t => t.asignadoA === ui.filtroPersona);
-  return ts;
+  const yo = me()?.id;
+  if (!esGestor()) return db.tareas.filter(t => t.asignadoA === yo);
+  if (!conFiltro) return veTodo() ? db.tareas : db.tareas.filter(t => t.asignadoA === yo);
+  const f = ui.filtroPersona;
+  if (f === 'todas') return db.tareas;
+  if (f === 'mias') return db.tareas.filter(t => t.asignadoA === yo);
+  if (f === 'asignadas') return db.tareas.filter(t => t.creadoPor === yo);
+  return db.tareas.filter(t => t.asignadoA === f);
 }
 function grupos(ts) {
   const h = hoy(), m = masDias(1), abiertas = ts.filter(t => t.estado !== 'hecha');
@@ -101,29 +125,33 @@ function grupos(ts) {
     hechas: ts.filter(t => t.estado === 'hecha'),
   };
 }
-const notasVisibles = () => (esDir() ? db.notas : db.notas.filter(n => n.para === 'todos' || n.para === meId))
-  .slice().sort((a, b) => b.creadoEn.localeCompare(a.creadoEn));
-const noLeida = n => !n.leidaPor.includes(meId);
-const checklistsVisibles = () => esDir() ? db.checklists : db.checklists.filter(c => c.para === 'todos' || c.para === meId);
+const notasVisibles = () => db.notas.slice().sort((a, b) => b.creadoEn.localeCompare(a.creadoEn));
+const esLectorDe = n => n.creadoPor !== me()?.id && (n.para === 'todos' || n.para === me()?.id);
+const noLeida = n => esLectorDe(n) && !n.leidaPor.includes(me()?.id);
+const lectoresEsperados = n => n.para === 'todos' ? equipo().filter(u => u.id !== n.creadoPor).map(u => u.id) : [n.para];
 const ruta = () => location.hash.replace(/^#\/?/, '') || 'inicio';
 
 // ---------- vistas ----------
 function render() {
   const app = $('#app');
-  if (!me()) { app.className = ''; app.innerHTML = vLogin(); return; }
+  if (cargando) { app.className = ''; app.innerHTML = '<div class="login"><div class="login-card"><p class="sub">Cargando…</p></div></div>'; return; }
+  if (!sesion) { app.className = ''; app.innerHTML = vLogin(); return; }
+  if (!me() || !me().activo) { app.className = ''; app.innerHTML = vSinPerfil(); return; }
+  if (me().debeCambiarClave) { app.className = ''; app.innerHTML = vClaveNueva(true); return; }
   let r = ruta();
   const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, equipo: vEquipo };
-  if (!vistas[r] || (r === 'equipo' && !esDir())) r = 'inicio';
-  const sinLeer = esDir() ? 0 : notasVisibles().filter(noLeida).length;
+  if (!vistas[r] || (r === 'equipo' && !veTodo())) r = 'inicio';
+  const sinLeer = notasVisibles().filter(noLeida).length;
   const links = [['inicio', 'Inicio', '⌂'], ['tareas', 'Tareas', '✓'], ['notas', 'Notas', '✎'], ['checklists', 'Checklists', '☰']];
-  if (esDir()) links.push(['equipo', 'Equipo', '◉']);
+  if (veTodo()) links.push(['equipo', 'Equipo', '◉']);
   app.className = 'shell';
   app.innerHTML = `
     <header class="top">
-      <div class="marca"><img src="icons/icon-192.png" alt="" class="marca-logo">Tareas <b>FV</b><span class="demo">Versión de prueba</span></div>
+      <div class="marca"><img src="icons/icon-192.png" alt="" class="marca-logo">Tareas <b>FV</b></div>
       <div class="yo">
         <span class="avatar">${iniciales(me().nombre)}</span>
-        <span class="yo-txt">${esc(me().nombre)}<small>${esDir() ? 'Directora General' : esc(me().area)}</small></span>
+        <span class="yo-txt">${esc(me().nombre)}<small>${esc(me().cargo || ROLES[me().rol])}</small></span>
+        <button class="btn-sec chico" data-a="clave">Contraseña</button>
         <button class="btn-sec chico" data-a="salir">Salir</button>
       </div>
     </header>
@@ -138,14 +166,40 @@ function vLogin() {
   <div class="login"><div class="login-card">
     <img src="icons/logo-transparente.png" alt="" class="login-logo">
     <h1>Tareas <b>FV</b></h1>
-    <p class="sub">Organización y seguimiento de tareas del equipo</p>
-    <div class="aviso-demo">Versión de prueba: elegí con qué usuario entrar para ver cómo lo ve cada uno.</div>
-    ${db.users.map(u => `
-      <button class="user-btn" data-a="entrar" data-id="${u.id}">
-        <span class="avatar">${iniciales(u.nombre)}</span>
-        <span><b>${esc(u.nombre)}</b><small>${u.rol === 'directora' ? 'Directora General' : esc(u.area)}</small></span>
-      </button>`).join('')}
-    <button class="link" data-a="reset">Restablecer datos de prueba</button>
+    <p class="sub">Dirección General de Delegación Previsional</p>
+    <form class="form" id="form-login">
+      <label>Mail<input type="email" name="email" required autocomplete="username"></label>
+      <label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label>
+      ${ui.error ? `<p class="alerta-txt">${esc(ui.error)}</p>` : ''}
+      <button class="btn" type="submit">Ingresar</button>
+    </form>
+    <p class="sub">¿Te olvidaste la contraseña? Pedile a la persona de soporte que te la reinicie.</p>
+  </div></div>`;
+}
+
+function vSinPerfil() {
+  return `
+  <div class="login"><div class="login-card">
+    <img src="icons/logo-transparente.png" alt="" class="login-logo">
+    <h1>Tareas <b>FV</b></h1>
+    <p class="alerta-txt">Tu usuario no está habilitado todavía. Avisale a la persona de soporte.</p>
+    <button class="btn-sec" data-a="salir">Salir</button>
+  </div></div>`;
+}
+
+function vClaveNueva(obligatoria) {
+  return `
+  <div class="login"><div class="login-card">
+    <img src="icons/logo-transparente.png" alt="" class="login-logo">
+    <h1>Elegí tu contraseña</h1>
+    <p class="sub">${obligatoria ? 'Es tu primer ingreso: reemplazá la contraseña provisoria por una tuya.' : ''}</p>
+    <form class="form" id="form-clave">
+      <label>Contraseña nueva<input type="password" name="p1" required minlength="8" autocomplete="new-password"></label>
+      <label>Repetir contraseña<input type="password" name="p2" required minlength="8" autocomplete="new-password"></label>
+      ${ui.error ? `<p class="alerta-txt">${esc(ui.error)}</p>` : ''}
+      <button class="btn" type="submit">Guardar contraseña</button>
+    </form>
+    <button class="link" data-a="salir">Salir</button>
   </div></div>`;
 }
 
@@ -156,7 +210,7 @@ function saludo() {
 
 function vInicio() {
   const g = grupos(tareasVisibles(false));
-  const sinLeer = esDir() ? [] : notasVisibles().filter(noLeida);
+  const sinLeer = notasVisibles().filter(noLeida);
   const cards = [
     ['hoy', 'Para hoy', g.hoy.length, ''],
     ['manana', 'Mañana', g.manana.length, ''],
@@ -164,22 +218,23 @@ function vInicio() {
     ['hechas', 'Realizadas', g.hechas.length, 'ok'],
   ];
   let resumen = '';
-  if (esDir()) {
+  if (veTodo()) {
+    const personas = equipo().filter(u => db.tareas.some(t => t.asignadoA === u.id));
     resumen = `
     <section class="bloque"><h2>Resumen por persona</h2>
-      <div class="tabla-wrap"><table class="tabla">
-        <thead><tr><th>Integrante</th><th>Hoy</th><th>Vencidas</th><th>Realizadas</th></tr></thead>
-        <tbody>${integrantes().map(u => {
+      ${personas.length ? `<div class="tabla-wrap"><table class="tabla">
+        <thead><tr><th>Persona</th><th>Hoy</th><th>Vencidas</th><th>Realizadas</th></tr></thead>
+        <tbody>${personas.map(u => {
           const gu = grupos(db.tareas.filter(t => t.asignadoA === u.id));
-          return `<tr><td><b>${esc(u.nombre)}</b><br><small>${esc(u.area)}</small></td><td>${gu.hoy.length}</td>
+          return `<tr><td><b>${esc(u.nombre)}</b><br><small>${esc(u.cargo)}</small></td><td>${gu.hoy.length}</td>
             <td class="${gu.vencidas.length ? 'rojo' : ''}">${gu.vencidas.length}</td><td>${gu.hechas.length}</td></tr>`;
         }).join('')}</tbody>
-      </table></div>
+      </table></div>` : '<p class="vacio">Todavía no hay tareas asignadas.</p>'}
     </section>`;
   }
   return `
     <div class="cabecera"><div><h1>${saludo()}, ${esc(me().nombre.split(' ')[0])}</h1><p class="sub cap">${fechaLarga(new Date())}</p></div>
-      ${esDir() ? '<button class="btn" data-a="nueva-tarea">+ Nueva tarea</button>' : ''}</div>
+      ${puedeAsignar() ? '<button class="btn" data-a="nueva-tarea">+ Nueva tarea</button>' : ''}</div>
     <div class="cards">${cards.map(([tab, t, n, c]) => `
       <button class="card-num ${c}" data-a="ir-tab" data-tab="${tab}"><span class="num">${n}</span><span>${t}</span></button>`).join('')}
     </div>
@@ -197,11 +252,14 @@ function ordenar(ts) {
 
 function tarjetaTarea(t) {
   const venc = t.estado !== 'hecha' && t.fecha < hoy();
+  const mia = t.asignadoA === me().id, editable = puedeEditar(t);
   const acc = [];
-  if (t.estado === 'pendiente') acc.push(`<button class="btn-sec chico" data-a="estado" data-id="${t.id}" data-v="en_curso">Empezar</button>`);
-  if (t.estado !== 'hecha') acc.push(`<button class="btn chico" data-a="estado" data-id="${t.id}" data-v="hecha">Marcar realizada</button>`);
-  if (t.estado === 'hecha' && esDir()) acc.push(`<button class="btn-sec chico" data-a="estado" data-id="${t.id}" data-v="pendiente">Reabrir</button>`);
-  if (esDir()) {
+  if (mia || editable) {
+    if (t.estado === 'pendiente') acc.push(`<button class="btn-sec chico" data-a="estado" data-id="${t.id}" data-v="en_curso">Empezar</button>`);
+    if (t.estado !== 'hecha') acc.push(`<button class="btn chico" data-a="estado" data-id="${t.id}" data-v="hecha">Marcar realizada</button>`);
+  }
+  if (t.estado === 'hecha' && editable) acc.push(`<button class="btn-sec chico" data-a="estado" data-id="${t.id}" data-v="pendiente">Reabrir</button>`);
+  if (editable) {
     acc.push(`<button class="btn-sec chico" data-a="editar-tarea" data-id="${t.id}">Editar</button>`);
     acc.push(`<button class="btn-peligro chico" data-a="borrar-tarea" data-id="${t.id}">Eliminar</button>`);
   }
@@ -210,12 +268,15 @@ function tarjetaTarea(t) {
     <div class="tarea-top"><h3>${esc(t.titulo)}</h3><span class="chip est-${t.estado}">${ESTADOS[t.estado]}</span></div>
     ${t.descripcion ? `<p class="desc">${esc(t.descripcion)}</p>` : ''}
     <div class="meta">
-      ${esDir() ? `<span>👤 ${esc(nombre(t.asignadoA))}</span>` : ''}
+      ${t.tipo && t.tipo !== 'general' ? `<span class="chip">${esc(TIPOS[t.tipo] || t.tipo)}</span>` : ''}
+      ${esGestor() && !mia ? `<span>👤 ${esc(nombre(t.asignadoA))}</span>` : ''}
+      ${esGestor() && mia ? '<span>👤 Vos</span>' : ''}
       <span class="${venc ? 'rojo' : ''}">📅 ${fechaCorta(t.fecha)}${venc ? ' · vencida' : ''}</span>
       <span class="prio-txt">Prioridad ${PRIOS[t.prioridad].toLowerCase()}</span>
+      ${t.creadoPor && t.creadoPor !== me().id ? `<span>Asignó: ${esc(nombre(t.creadoPor).split(' ')[0])}</span>` : ''}
       ${t.estado === 'hecha' && t.completadoEn ? `<span>✔ ${fechaHora(t.completadoEn)}</span>` : ''}
     </div>
-    <div class="acciones">${acc.join('')}</div>
+    ${acc.length ? `<div class="acciones">${acc.join('')}</div>` : ''}
   </article>`;
 }
 
@@ -227,14 +288,16 @@ function vTareas() {
     ? lista.slice().sort((a, b) => (b.completadoEn || '').localeCompare(a.completadoEn || ''))
     : ordenar(lista);
   const vacios = { hoy: 'No hay tareas para hoy.', manana: 'No hay tareas para mañana.', proximas: 'No hay tareas próximas.', vencidas: 'No hay tareas vencidas. ¡Bien!', hechas: 'Todavía no hay tareas realizadas.' };
+  const filtros = [['todas', veTodo() ? 'Todas las personas' : 'Mías y las que asigné'], ['mias', 'Asignadas a mí']];
+  if (puedeAsignar()) filtros.push(['asignadas', 'Las que asigné yo']);
+  if (veTodo()) equipo().filter(u => u.id !== me().id).forEach(u => filtros.push([u.id, u.nombre]));
   return `
     <div class="cabecera"><h1>Tareas</h1>
-      ${esDir() ? `<div class="fila">
-        <select data-a="filtro" aria-label="Filtrar por persona">
-          <option value="todas">Todas las personas</option>
-          ${integrantes().map(u => `<option value="${u.id}" ${ui.filtroPersona === u.id ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}
+      ${esGestor() ? `<div class="fila">
+        <select data-a="filtro" aria-label="Filtrar tareas">
+          ${filtros.map(([v, t]) => `<option value="${v}" ${ui.filtroPersona === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}
         </select>
-        <button class="btn" data-a="nueva-tarea">+ Nueva tarea</button></div>` : ''}
+        ${puedeAsignar() ? '<button class="btn" data-a="nueva-tarea">+ Nueva tarea</button>' : ''}</div>` : ''}
     </div>
     <div class="tabs">${tabs.map(([id, t]) => `
       <button class="tab ${ui.tab === id ? 'act' : ''} ${id === 'vencidas' && g.vencidas.length ? 'tab-alerta' : ''}" data-a="tab" data-tab="${id}">${t} <span>${g[id].length}</span></button>`).join('')}
@@ -243,22 +306,21 @@ function vTareas() {
 }
 
 function tarjetaNota(n) {
-  const leida = !noLeida(n);
   let pie;
-  if (esDir()) {
-    const esperados = n.para === 'todos' ? integrantes().map(u => u.id) : [n.para];
+  if (n.creadoPor === me().id || veTodo()) {
+    const esperados = lectoresEsperados(n);
     const leyeron = esperados.filter(id => n.leidaPor.includes(id));
     pie = `<span class="sub">Leída por ${leyeron.length} de ${esperados.length}${leyeron.length ? ': ' + leyeron.map(id => esc(nombre(id).split(' ')[0])).join(', ') : ''}</span>
-      <button class="btn-peligro chico" data-a="borrar-nota" data-id="${n.id}">Eliminar</button>`;
+      ${puedeEditar(n) ? `<button class="btn-peligro chico" data-a="borrar-nota" data-id="${n.id}">Eliminar</button>` : ''}`;
   } else {
-    pie = leida ? '<span class="ok-txt">✓ Leída</span>' : `<button class="btn chico" data-a="leida" data-id="${n.id}">Marcar como leída</button>`;
+    pie = noLeida(n) ? `<button class="btn chico" data-a="leida" data-id="${n.id}">Marcar como leída</button>` : '<span class="ok-txt">✓ Leída</span>';
   }
   return `
-  <article class="nota ${n.tipo} ${!esDir() && !leida ? 'sin-leer' : ''}">
+  <article class="nota ${n.tipo} ${noLeida(n) ? 'sin-leer' : ''}">
     <div class="tarea-top"><h3>${n.tipo === 'advertencia' ? '⚠️ ' : ''}${esc(n.titulo)}</h3>
-      <span class="chip">${n.para === 'todos' ? 'Todo el equipo' : (esDir() ? 'Para ' + esc(nombre(n.para)) : 'Personal')}</span></div>
+      <span class="chip">${n.para === 'todos' ? 'Todo el equipo' : (n.para === me().id ? 'Personal' : 'Para ' + esc(nombre(n.para)))}</span></div>
     <p class="desc">${esc(n.texto)}</p>
-    <div class="meta"><span>${fechaHora(n.creadoEn)}</span></div>
+    <div class="meta"><span>${fechaHora(n.creadoEn)}</span>${n.creadoPor && n.creadoPor !== me().id ? `<span>De: ${esc(nombre(n.creadoPor))}</span>` : ''}</div>
     <div class="acciones">${pie}</div>
   </article>`;
 }
@@ -266,14 +328,14 @@ function tarjetaNota(n) {
 function vNotas() {
   const ns = notasVisibles();
   return `
-    <div class="cabecera"><h1>Notas y avisos</h1>${esDir() ? '<button class="btn" data-a="nueva-nota">+ Nueva nota</button>' : ''}</div>
+    <div class="cabecera"><h1>Notas y avisos</h1>${puedeAsignar() ? '<button class="btn" data-a="nueva-nota">+ Nueva nota</button>' : ''}</div>
     ${ns.length ? ns.map(tarjetaNota).join('') : '<p class="vacio">No hay notas.</p>'}`;
 }
 
 function vChecklists() {
-  const cs = checklistsVisibles();
+  const cs = db.checklists.slice().sort((a, b) => b.creadoEn.localeCompare(a.creadoEn));
   return `
-    <div class="cabecera"><h1>Checklists</h1>${esDir() ? '<button class="btn" data-a="nueva-cl">+ Nueva checklist</button>' : ''}</div>
+    <div class="cabecera"><h1>Checklists</h1>${puedeAsignar() ? '<button class="btn" data-a="nueva-cl">+ Nueva checklist</button>' : ''}</div>
     ${cs.length ? cs.map(c => {
       const hechos = c.items.filter(i => i.hecho).length, pct = c.items.length ? Math.round(hechos / c.items.length * 100) : 0;
       return `
@@ -282,10 +344,10 @@ function vChecklists() {
         <div class="progreso"><div style="width:${pct}%"></div></div>
         <p class="sub">${hechos} de ${c.items.length} completos</p>
         <ul class="items">${c.items.map(i => `
-          <li><label class="${i.hecho ? 'tachado' : ''}"><input type="checkbox" data-a="check" data-cl="${c.id}" data-it="${i.id}" ${i.hecho ? 'checked' : ''}>
+          <li><label class="${i.hecho ? 'tachado' : ''}"><input type="checkbox" data-a="check" data-it="${i.id}" ${i.hecho ? 'checked' : ''}>
             <span>${esc(i.texto)}${i.hecho && i.hechoPor ? ` <small>· ${esc(nombre(i.hechoPor).split(' ')[0])}</small>` : ''}</span></label></li>`).join('')}
         </ul>
-        ${esDir() ? `<div class="acciones"><button class="btn-sec chico" data-a="reiniciar-cl" data-id="${c.id}">Reiniciar</button>
+        ${puedeEditar(c) ? `<div class="acciones"><button class="btn-sec chico" data-a="reiniciar-cl" data-id="${c.id}">Reiniciar</button>
           <button class="btn-peligro chico" data-a="borrar-cl" data-id="${c.id}">Eliminar</button></div>` : ''}
       </article>`;
     }).join('') : '<p class="vacio">No hay checklists.</p>'}`;
@@ -293,17 +355,18 @@ function vChecklists() {
 
 function vEquipo() {
   return `
-    <div class="cabecera"><h1>Equipo</h1><button class="btn" data-a="nuevo-integrante">+ Agregar integrante</button></div>
+    <div class="cabecera"><h1>Equipo</h1></div>
     <div class="tabla-wrap"><table class="tabla">
-      <thead><tr><th>Nombre</th><th>Área</th><th>Mail</th><th>Pendientes</th><th></th></tr></thead>
+      <thead><tr><th>Nombre</th><th>Cargo</th><th>Permisos</th><th>Pendientes</th><th></th></tr></thead>
       <tbody>${db.users.map(u => {
         const pend = db.tareas.filter(t => t.asignadoA === u.id && t.estado !== 'hecha').length;
-        return `<tr><td><b>${esc(u.nombre)}</b>${u.rol === 'directora' ? ' <span class="chip">Directora</span>' : ''}</td><td>${esc(u.area)}</td>
-          <td>${esc(u.email)}</td><td>${u.rol === 'directora' ? '—' : pend}</td>
-          <td>${u.rol === 'directora' ? '' : `<button class="btn-peligro chico" data-a="quitar-integrante" data-id="${u.id}">Quitar</button>`}</td></tr>`;
+        return `<tr class="${u.activo ? '' : 'inactivo'}"><td><b>${esc(u.nombre)}</b><br><small>${esc(u.email)}</small></td>
+          <td>${esc(u.cargo)}</td><td>${ROLES[u.rol]}${u.activo ? '' : ' · <span class="rojo">desactivado</span>'}</td>
+          <td>${u.rol === 'soporte' ? '—' : pend}</td>
+          <td><button class="btn-sec chico" data-a="editar-persona" data-id="${u.id}">Editar</button></td></tr>`;
       }).join('')}</tbody>
     </table></div>
-    <p class="sub">En la versión final, cada integrante recibe una invitación por mail y crea su propia contraseña.</p>`;
+    <p class="sub">Para sumar a alguien nuevo, la persona de soporte le crea el usuario en Supabase con una contraseña provisoria. Al entrar por primera vez, el sistema le pide que elija la suya.</p>`;
 }
 
 // ---------- formularios ----------
@@ -311,11 +374,13 @@ function abrirModal(html, alGuardar) {
   const d = $('#modal');
   d.innerHTML = html;
   const f = d.querySelector('form');
-  f.addEventListener('submit', e => {
+  f.addEventListener('submit', async e => {
     e.preventDefault();
-    const datos = Object.fromEntries(new FormData(f));
-    if (alGuardar(datos) === false) return;
-    d.close(); save(); render();
+    const boton = f.querySelector('[type=submit]');
+    boton.disabled = true;
+    const ok = await alGuardar(Object.fromEntries(new FormData(f)), f);
+    if (ok === false) { boton.disabled = false; return; }
+    d.close();
   });
   d.showModal();
   const primero = f.querySelector('input,textarea,select');
@@ -324,26 +389,32 @@ function abrirModal(html, alGuardar) {
 
 const opcionesPersonas = (sel, conTodos) =>
   (conTodos ? `<option value="todos" ${sel === 'todos' ? 'selected' : ''}>Todo el equipo</option>` : '') +
-  integrantes().map(u => `<option value="${u.id}" ${sel === u.id ? 'selected' : ''}>${esc(u.nombre)} — ${esc(u.area)}</option>`).join('');
+  equipo().map(u => `<option value="${u.id}" ${sel === u.id ? 'selected' : ''}>${esc(u.nombre)}${u.id === me().id ? ' (yo)' : ''}${u.cargo ? ' — ' + esc(u.cargo) : ''}</option>`).join('');
 
 const botonesForm = txt => `<div class="acciones fin"><button type="button" class="btn-sec" data-a="cerrar">Cancelar</button><button class="btn" type="submit">${txt}</button></div>`;
 
 function formTarea(t) {
-  const x = t || { titulo: '', descripcion: '', asignadoA: ui.filtroPersona !== 'todas' ? ui.filtroPersona : '', fecha: hoy(), prioridad: 'media' };
+  const filtro = ui.filtroPersona;
+  const x = t || { titulo: '', descripcion: '', tipo: 'general', asignadoA: db.users.some(u => u.id === filtro) ? filtro : '', fecha: hoy(), prioridad: 'media' };
   abrirModal(`
     <form class="form"><h2>${t ? 'Editar tarea' : 'Nueva tarea'}</h2>
-      <label>Tarea<input name="titulo" required maxlength="120" value="${esc(x.titulo)}"></label>
+      <label>Tarea<input name="titulo" required maxlength="200" value="${esc(x.titulo)}"></label>
       <label>Detalle (opcional)<textarea name="descripcion" rows="3">${esc(x.descripcion)}</textarea></label>
-      <label>Responsable<select name="asignadoA" required><option value="">Elegir…</option>${opcionesPersonas(x.asignadoA, false)}</select></label>
+      <p class="sub">Sobre personas, escribí lo mínimo: por ejemplo "legajo 1234", sin DNI ni datos personales.</p>
+      <div class="dos">
+        <label>Tipo de trámite<select name="tipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${x.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>Responsable<select name="asignadoA" required><option value="">Elegir…</option>${opcionesPersonas(x.asignadoA, false)}</select></label>
+      </div>
       <div class="dos">
         <label>Fecha<input type="date" name="fecha" required value="${x.fecha}"></label>
         <label>Prioridad<select name="prioridad">${Object.entries(PRIOS).map(([k, v]) => `<option value="${k}" ${x.prioridad === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       </div>
       ${botonesForm(t ? 'Guardar cambios' : 'Crear tarea')}
     </form>`, d => {
-    if (t) Object.assign(t, d);
-    else db.tareas.push({ id: uid(), ...d, estado: 'pendiente', creadoEn: new Date().toISOString(), completadoEn: null, completadoPor: null });
-    toast(t ? 'Tarea actualizada' : `Tarea asignada a ${nombre(d.asignadoA)}`);
+    const fila = { titulo: d.titulo.trim(), descripcion: d.descripcion.trim(), tipo: d.tipo, asignado_a: d.asignadoA, fecha: d.fecha, prioridad: d.prioridad };
+    return t
+      ? guardar(sb.from('tareas').update(fila).eq('id', t.id), 'Tarea actualizada')
+      : guardar(sb.from('tareas').insert({ ...fila, creado_por: me().id }), `Tarea asignada a ${nombre(d.asignadoA)}`);
   });
 }
 
@@ -354,41 +425,47 @@ function formNota() {
         <label>Tipo<select name="tipo"><option value="nota">Nota</option><option value="advertencia">Advertencia</option></select></label>
         <label>Para<select name="para">${opcionesPersonas('todos', true)}</select></label>
       </div>
-      <label>Título<input name="titulo" required maxlength="100"></label>
+      <label>Título<input name="titulo" required maxlength="150"></label>
       <label>Mensaje<textarea name="texto" rows="4" required></textarea></label>
       ${botonesForm('Publicar nota')}
-    </form>`, d => {
-    db.notas.push({ id: uid(), ...d, creadoEn: new Date().toISOString(), leidaPor: [] });
-    toast('Nota publicada');
-  });
+    </form>`, d => guardar(sb.from('notas').insert({
+      tipo: d.tipo, titulo: d.titulo.trim(), texto: d.texto.trim(), para: d.para === 'todos' ? null : d.para, creado_por: me().id,
+    }), 'Nota publicada'));
 }
 
 function formChecklist() {
   abrirModal(`
     <form class="form"><h2>Nueva checklist</h2>
-      <label>Título<input name="titulo" required maxlength="100"></label>
+      <label>Título<input name="titulo" required maxlength="150"></label>
       <label>Para<select name="para">${opcionesPersonas('todos', true)}</select></label>
-      <label>Ítems (uno por línea)<textarea name="items" rows="6" required placeholder="Revisar mail&#10;Ordenar escritorio&#10;Cargar planilla"></textarea></label>
+      <label>Ítems (uno por línea)<textarea name="items" rows="6" required placeholder="Buscar legajo&#10;Armar carrera&#10;Buscar decretos"></textarea></label>
       ${botonesForm('Crear checklist')}
-    </form>`, d => {
+    </form>`, async d => {
     const items = d.items.split('\n').map(s => s.trim()).filter(Boolean);
     if (!items.length) { toast('Agregá al menos un ítem'); return false; }
-    db.checklists.push({ id: uid(), titulo: d.titulo, para: d.para, creadoEn: new Date().toISOString(),
-      items: items.map(texto => ({ id: uid(), texto, hecho: false, hechoPor: null })) });
-    toast('Checklist creada');
+    const { data, error } = await sb.from('checklists')
+      .insert({ titulo: d.titulo.trim(), para: d.para === 'todos' ? null : d.para, creado_por: me().id })
+      .select('id').single();
+    if (error) { toast(traducirError(error)); return false; }
+    return guardar(sb.from('checklist_items').insert(items.map((texto, orden) => ({ checklist_id: data.id, texto, orden }))), 'Checklist creada');
   });
 }
 
-function formIntegrante() {
+function formPersona(u) {
+  const roles = Object.entries(ROLES).filter(([k]) => k !== 'soporte' || rol() === 'soporte' || u.rol === 'soporte');
   abrirModal(`
-    <form class="form"><h2>Agregar integrante</h2>
-      <label>Nombre y apellido<input name="nombre" required maxlength="80"></label>
-      <label>Área<input name="area" required maxlength="80"></label>
-      <label>Mail<input type="email" name="email" required></label>
-      ${botonesForm('Agregar')}
+    <form class="form"><h2>Editar persona</h2>
+      <label>Nombre y apellido<input name="nombre" required maxlength="80" value="${esc(u.nombre)}"></label>
+      <label>Cargo<input name="cargo" maxlength="120" value="${esc(u.cargo)}" placeholder="Ej.: Subdirectora de Certificación de Servicios"></label>
+      <label>Permisos<select name="rol">${roles.map(([k, v]) => `<option value="${k}" ${u.rol === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" name="activo" ${u.activo ? 'checked' : ''} ${u.id === me().id ? 'disabled' : ''}> Usuario activo</label>
+      <p class="sub">Dirección: ve y asigna todo. Asigna tareas: asigna al equipo y ve lo suyo. Integrante: recibe tareas.</p>
+      ${botonesForm('Guardar')}
     </form>`, d => {
-    db.users.push({ id: uid(), rol: 'integrante', ...d });
-    toast(`${d.nombre} agregado al equipo`);
+    if (u.id === me().id && d.rol !== u.rol && !confirm('Vas a cambiar tus propios permisos y podrías perder el acceso a esta pantalla. ¿Seguro?')) return false;
+    const fila = { nombre: d.nombre.trim(), cargo: d.cargo.trim(), rol: d.rol };
+    if (u.id !== me().id) fila.activo = d.activo === 'on';
+    return guardar(sb.from('perfiles').update(fila).eq('id', u.id), 'Datos guardados');
   });
 }
 
@@ -398,26 +475,50 @@ function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('ver');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('ver'), 2500);
+  toastTimer = setTimeout(() => t.classList.remove('ver'), 3500);
 }
 
 // ---------- eventos ----------
-document.addEventListener('click', e => {
+document.addEventListener('submit', async e => {
+  if (e.target.id === 'form-login') {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    e.target.querySelector('[type=submit]').disabled = true;
+    const { error } = await sb.auth.signInWithPassword({ email: d.email.trim(), password: d.password });
+    ui.error = error ? traducirError(error) : '';
+    if (error) render();
+  }
+  if (e.target.id === 'form-clave') {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    if (d.p1 !== d.p2) { ui.error = 'Las dos contraseñas no coinciden.'; render(); return; }
+    e.target.querySelector('[type=submit]').disabled = true;
+    const { error } = await sb.auth.updateUser({ password: d.p1 });
+    if (error) { ui.error = traducirError(error); render(); return; }
+    ui.error = '';
+    await guardar(sb.from('perfiles').update({ debe_cambiar_clave: false }).eq('id', me().id), 'Contraseña guardada');
+  }
+});
+
+document.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
   if (!b || b.dataset.a === 'check' || b.dataset.a === 'filtro') return;
   const { a, id } = b.dataset;
   const tarea = () => db.tareas.find(t => t.id === id);
   switch (a) {
-    case 'entrar':
-      meId = id; ui.tab = 'hoy'; ui.filtroPersona = 'todas';
-      try { localStorage.setItem(SKEY, id); } catch (err) { /* nada */ }
-      if (ruta() !== 'inicio') location.hash = '#/inicio'; else render();
-      return;
-    case 'salir':
-      meId = null; try { localStorage.removeItem(SKEY); } catch (err) { /* nada */ }
-      render(); return;
-    case 'reset':
-      if (confirm('¿Volver a los datos de prueba originales? Se pierden los cambios.')) { db = seed(); save(); render(); toast('Datos restablecidos'); }
+    case 'salir': await sb.auth.signOut(); return;
+    case 'clave':
+      abrirModal(`
+        <form class="form"><h2>Cambiar contraseña</h2>
+          <label>Contraseña nueva<input type="password" name="p1" required minlength="8" autocomplete="new-password"></label>
+          <label>Repetir contraseña<input type="password" name="p2" required minlength="8" autocomplete="new-password"></label>
+          ${botonesForm('Guardar')}
+        </form>`, async d => {
+        if (d.p1 !== d.p2) { toast('Las dos contraseñas no coinciden.'); return false; }
+        const { error } = await sb.auth.updateUser({ password: d.p1 });
+        if (error) { toast(traducirError(error)); return false; }
+        toast('Contraseña cambiada');
+      });
       return;
     case 'ir-tab':
       e.preventDefault(); ui.tab = b.dataset.tab;
@@ -426,57 +527,73 @@ document.addEventListener('click', e => {
     case 'tab': ui.tab = b.dataset.tab; render(); return;
     case 'cerrar': $('#modal').close(); return;
     case 'estado': {
-      const t = tarea(); if (!t) return;
-      t.estado = b.dataset.v;
-      if (t.estado === 'hecha') { t.completadoEn = new Date().toISOString(); t.completadoPor = meId; toast('¡Tarea realizada!'); }
-      else { t.completadoEn = null; t.completadoPor = null; toast(t.estado === 'en_curso' ? 'Tarea en curso' : 'Tarea reabierta'); }
-      break;
+      const v = b.dataset.v;
+      b.disabled = true;
+      await guardar(sb.from('tareas').update({ estado: v }).eq('id', id),
+        v === 'hecha' ? '¡Tarea realizada!' : v === 'en_curso' ? 'Tarea en curso' : 'Tarea reabierta');
+      return;
     }
     case 'nueva-tarea': formTarea(); return;
     case 'editar-tarea': formTarea(tarea()); return;
     case 'borrar-tarea':
       if (!confirm('¿Eliminar esta tarea?')) return;
-      db.tareas = db.tareas.filter(t => t.id !== id); toast('Tarea eliminada'); break;
+      await guardar(sb.from('tareas').delete().eq('id', id), 'Tarea eliminada'); return;
     case 'leida': {
-      const n = db.notas.find(x => x.id === id);
-      if (n && !n.leidaPor.includes(meId)) n.leidaPor.push(meId);
-      break;
+      b.disabled = true;
+      const { error } = await sb.from('notas_leidas').insert({ nota_id: id, usuario_id: me().id });
+      if (error && error.code !== '23505') { toast(traducirError(error)); b.disabled = false; return; }
+      await guardar(Promise.resolve({ error: null }));
+      return;
     }
     case 'nueva-nota': formNota(); return;
     case 'borrar-nota':
       if (!confirm('¿Eliminar esta nota?')) return;
-      db.notas = db.notas.filter(n => n.id !== id); toast('Nota eliminada'); break;
+      await guardar(sb.from('notas').delete().eq('id', id), 'Nota eliminada'); return;
     case 'nueva-cl': formChecklist(); return;
-    case 'reiniciar-cl': {
-      const c = db.checklists.find(x => x.id === id);
-      if (c) c.items.forEach(i => { i.hecho = false; i.hechoPor = null; });
-      toast('Checklist reiniciada'); break;
-    }
+    case 'reiniciar-cl':
+      if (!confirm('¿Destildar todos los ítems de esta checklist?')) return;
+      await guardar(sb.from('checklist_items').update({ hecho: false }).eq('checklist_id', id), 'Checklist reiniciada'); return;
     case 'borrar-cl':
       if (!confirm('¿Eliminar esta checklist?')) return;
-      db.checklists = db.checklists.filter(c => c.id !== id); toast('Checklist eliminada'); break;
-    case 'nuevo-integrante': formIntegrante(); return;
-    case 'quitar-integrante': {
-      const u = db.users.find(x => x.id === id);
-      if (!u || !confirm(`¿Quitar a ${u.nombre} del equipo? Sus tareas quedan sin asignar.`)) return;
-      db.users = db.users.filter(x => x.id !== id); toast('Integrante quitado'); break;
-    }
+      await guardar(sb.from('checklists').delete().eq('id', id), 'Checklist eliminada'); return;
+    case 'editar-persona': formPersona(db.users.find(u => u.id === id)); return;
     default: return;
   }
-  save(); render();
 });
 
-document.addEventListener('change', e => {
+document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.a === 'filtro') { ui.filtroPersona = el.value; render(); return; }
   if (el.dataset.a === 'check') {
-    const c = db.checklists.find(x => x.id === el.dataset.cl);
-    const i = c?.items.find(x => x.id === el.dataset.it);
-    if (!i) return;
-    i.hecho = el.checked; i.hechoPor = el.checked ? meId : null;
-    save(); render();
+    el.disabled = true;
+    await guardar(sb.from('checklist_items').update({ hecho: el.checked }).eq('id', el.dataset.it));
   }
 });
 
 window.addEventListener('hashchange', render);
-render();
+
+// Actualiza los datos al volver a la pestaña y cada 2 minutos (si no hay un formulario abierto).
+async function refrescar() {
+  if (!sesion || $('#modal').open) return;
+  try { await recargar(); render(); } catch (e) { /* sin conexión: se reintenta después */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refrescar(); });
+setInterval(refrescar, 120000);
+
+// ---------- inicio ----------
+async function alCambiarSesion(s) {
+  sesion = s;
+  if (!sesion) { db = vacio(); cargando = false; $('#toast').classList.remove('ver'); render(); return; }
+  cargando = true; render();
+  try { await recargar(); }
+  catch (e) { toast(traducirError(e)); }
+  ui.tab = 'hoy'; ui.filtroPersona = 'todas'; ui.error = '';
+  if (ruta() !== 'inicio') history.replaceState(null, '', '#/inicio');
+  cargando = false; render();
+}
+
+sb.auth.onAuthStateChange((evento, s) => {
+  if (evento === 'SIGNED_IN' && sesion?.user?.id === s?.user?.id) { sesion = s; return; }  // renovación de sesión
+  if (evento === 'TOKEN_REFRESHED' || evento === 'USER_UPDATED') { sesion = s; return; }
+  setTimeout(() => alCambiarSesion(s), 0);
+});
