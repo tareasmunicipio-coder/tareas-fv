@@ -1,0 +1,537 @@
+'use strict';
+/* Tareas FV — Herramientas de la Dirección.
+   Todo lo de esta sección se procesa EN ESTE NAVEGADOR: los Excel que se abren
+   no se suben a ningún servidor ni se guardan en la base. Al cerrar o recargar
+   la página, los datos cargados acá desaparecen. */
+
+const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+const herr = {
+  tab: 'calculadora',
+  calc: { nombre: '', legajo: '', nac: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] },
+  dec: { archivos: [], filas: [], q: '', sel: new Set() },
+  cert: nuevaCert(),
+  pad: { archivo: '', columnas: [], filas: [], q: '', filtro: 'todos' },
+};
+
+function nuevoPeriodo(sim = false) { return { desde: '', hasta: '', rep: 'Municipalidad de Florencio Varela', calidad: '', caja: 'IPS', sim }; }
+function nuevaCert() {
+  return {
+    nombre: '', dni: '', codigo: '4037 - ', trato: 'Sr.', hasta: '', emision: hoy(),
+    anios: [{ anio: String(new Date().getFullYear()), basico: '', dif: '', esc: '', sac: '', pct: '14' }],
+    carrera: [{ fecha: '', texto: '' }],
+    bonif: [],
+    desc: [{ pct: '14', desde: '', hasta: '' }],
+  };
+}
+
+// ---------- utilidades ----------
+const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+const soloDigitos = s => String(s ?? '').replace(/\D/g, '');
+const pesos = n => (Number.isFinite(n) ? n : 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Acepta "2.725.819,79", "2725819,79" o "2725819.79".
+function aNumero(s) {
+  let t = String(s ?? '').trim().replace(/\s|\$/g, '');
+  if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+function aFechaLocal(s) {
+  if (!s) return null;
+  const [y, m, d] = String(s).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return { y, m, d };
+}
+const fechaTexto = s => { const f = aFechaLocal(s); return f ? `${z(f.d)}/${z(f.m)}/${f.y}` : ''; };
+const fechaLargaTexto = s => { const f = aFechaLocal(s); return f ? `${z(f.d)} de ${MESES[f.m - 1]} de ${f.y}` : ''; };
+const diasDelMes = (y, m) => new Date(y, m, 0).getDate();
+
+let xlsxCargando = null;
+function cargarXLSX() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (!xlsxCargando) {
+    xlsxCargando = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = XLSX_URL; s.onload = () => ok(window.XLSX); s.onerror = () => { xlsxCargando = null; mal(new Error('No se pudo cargar el lector de Excel. Revisá la conexión.')); };
+      document.head.appendChild(s);
+    });
+  }
+  return xlsxCargando;
+}
+async function leerLibro(file) {
+  const X = await cargarXLSX();
+  const buf = await file.arrayBuffer();
+  return X.read(buf, { type: 'array', cellDates: true });
+}
+function hojaAFilas(libro, nombreHoja) {
+  return window.XLSX.utils.sheet_to_json(libro.Sheets[nombreHoja], { header: 1, raw: true, defval: '' });
+}
+// Convierte una celda en texto legible (fechas como dd/mm/aaaa, números sin ".0").
+function celdaTexto(v) {
+  if (v instanceof Date) return `${z(v.getDate())}/${z(v.getMonth() + 1)}/${v.getFullYear()}`;
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(v);
+  return String(v ?? '').trim();
+}
+
+// =====================================================================
+// 1. Calculadora de servicios (réplica de la planilla "CALCULO PERIODOS JUBILATORIOS")
+// =====================================================================
+// Misma cuenta que la planilla: meses completos entre las fechas; días con mes de 30.
+function tramo(desde, hasta) {
+  const a = aFechaLocal(desde), b = aFechaLocal(hasta);
+  if (!a || !b) return null;
+  if (b.y * 10000 + b.m * 100 + b.d < a.y * 10000 + a.m * 100 + a.d) return { error: 'La fecha "hasta" es anterior a "desde"' };
+  const meses = (b.y - a.y) * 12 + (b.m - a.m) - (b.d < a.d ? 1 : 0);
+  const anios = Math.floor(meses / 12);
+  const dias = a.d === b.d ? 0 : a.d < b.d ? b.d - a.d + 1 : 30 - a.d + b.d;
+  return { anios, meses: meses - anios * 12, dias };
+}
+function sumar(lista) {
+  const s = lista.reduce((t, x) => ({ anios: t.anios + x.anios, meses: t.meses + x.meses, dias: t.dias + x.dias }), { anios: 0, meses: 0, dias: 0 });
+  const meses = s.meses + Math.floor(s.dias / 30);
+  return { anios: s.anios + Math.floor(meses / 12), meses: meses % 12, dias: s.dias % 30 };
+}
+const enDias = x => x.anios * 360 + x.meses * 30 + x.dias;
+const deDias = n => ({ anios: Math.floor(n / 360), meses: Math.floor((n % 360) / 30), dias: n % 30 });
+const ymdTexto = x => x ? `${x.anios} año${x.anios === 1 ? '' : 's'}, ${x.meses} mes${x.meses === 1 ? '' : 'es'}, ${x.dias} día${x.dias === 1 ? '' : 's'}` : '—';
+function edad(nac, cese) {
+  const a = aFechaLocal(nac), b = aFechaLocal(cese);
+  if (!a || !b) return null;
+  let anios = b.y - a.y, meses = b.m - a.m, dias = b.d - a.d;
+  if (dias < 0) { meses -= 1; dias += diasDelMes(b.m === 1 ? b.y - 1 : b.y, b.m === 1 ? 12 : b.m - 1); }
+  if (meses < 0) { anios -= 1; meses += 12; }
+  return anios < 0 ? null : { anios, meses, dias };
+}
+function calcular() {
+  const c = herr.calc;
+  const filas = c.periodos.map(p => tramo(p.desde, p.hasta));
+  const validos = (sim) => c.periodos.map((p, i) => ({ p, t: filas[i] })).filter(x => x.p.sim === sim && x.t && !x.t.error).map(x => x.t);
+  const total = sumar(validos(false)), simult = sumar(validos(true));
+  const neto = enDias(total) - enDias(simult);
+  return { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese) };
+}
+
+function vCalculadora() {
+  const c = herr.calc, r = calcular();
+  const fila = (p, i) => `
+    <tr>
+      <td><input type="date" data-h="calc-per" data-i="${i}" data-k="desde" value="${p.desde}" aria-label="Desde"></td>
+      <td><input type="date" data-h="calc-per" data-i="${i}" data-k="hasta" value="${p.hasta}" aria-label="Hasta"></td>
+      <td><input data-h="calc-per" data-i="${i}" data-k="rep" value="${esc(p.rep)}" aria-label="Repartición"></td>
+      <td><input data-h="calc-per" data-i="${i}" data-k="calidad" value="${esc(p.calidad)}" aria-label="Calidad" placeholder="Permanente…"></td>
+      <td><input data-h="calc-per" data-i="${i}" data-k="caja" value="${esc(p.caja)}" aria-label="Caja" class="corto"></td>
+      <td class="centro"><input type="checkbox" data-h="calc-per" data-i="${i}" data-k="sim" ${p.sim ? 'checked' : ''} aria-label="Periodo simultáneo"></td>
+      <td class="num" id="calc-r-${i}">${r.filas[i]?.error ? `<span class="rojo">${r.filas[i].error}</span>` : r.filas[i] ? `${r.filas[i].anios}a ${r.filas[i].meses}m ${r.filas[i].dias}d` : '—'}</td>
+      <td><button class="btn-peligro chico" data-h="calc-quitar" data-i="${i}" aria-label="Quitar periodo">✕</button></td>
+    </tr>`;
+  return `
+    <p class="sub">Hace la misma cuenta que la planilla "Cálculo de periodos jubilatorios": meses completos y días con mes de 30. Marcá "Simult." en los periodos simultáneos para que se descuenten.</p>
+    <div class="dos">
+      <label>Apellido y nombre<input data-h="calc" data-k="nombre" value="${esc(c.nombre)}"></label>
+      <label>Legajo<input data-h="calc" data-k="legajo" value="${esc(c.legajo)}"></label>
+    </div>
+    <div class="dos">
+      <label>Fecha de nacimiento<input type="date" data-h="calc" data-k="nac" value="${c.nac}"></label>
+      <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}"></label>
+    </div>
+    <div class="dos">
+      <label>Tipo de jubilación<input data-h="calc" data-k="tipo" value="${esc(c.tipo)}" placeholder="Ordinaria, edad avanzada…"></label>
+      <label>Periodo y cargo del mejor cargo<input data-h="calc" data-k="mejorCargo" value="${esc(c.mejorCargo)}"></label>
+    </div>
+    <div class="tabla-wrap"><table class="tabla tabla-form">
+      <thead><tr><th>Desde</th><th>Hasta</th><th>Repartición</th><th>Calidad</th><th>Caja</th><th>Simult.</th><th>Total</th><th></th></tr></thead>
+      <tbody>${c.periodos.map(fila).join('')}</tbody>
+    </table></div>
+    <div class="acciones"><button class="btn-sec chico" data-h="calc-agregar">+ Periodo</button><button class="btn-sec chico" data-h="calc-agregar-sim">+ Periodo simultáneo</button></div>
+    <div class="resultado" id="calc-resultado">${resultadoCalc(r)}</div>
+    <div class="acciones"><button class="btn" data-h="calc-imprimir">Imprimir / guardar PDF</button><button class="btn-sec" data-h="calc-limpiar">Empezar de nuevo</button></div>`;
+}
+function resultadoCalc(r) {
+  return `
+    <div><span>Total periodos de servicio</span><b>${ymdTexto(r.total)}</b></div>
+    <div><span>Total simultáneos</span><b>${ymdTexto(r.simult)}</b></div>
+    <div class="grande"><span>Total deducidos simultáneos</span><b>${r.deducido ? ymdTexto(r.deducido) : '<span class="rojo">Los simultáneos superan al total</span>'}</b></div>
+    <div><span>Edad al cese</span><b>${r.edad ? ymdTexto(r.edad) : '—'}</b></div>`;
+}
+function refrescarCalc() {
+  const r = calcular();
+  r.filas.forEach((t, i) => { const el = document.getElementById(`calc-r-${i}`); if (el) el.innerHTML = t?.error ? `<span class="rojo">${t.error}</span>` : t ? `${t.anios}a ${t.meses}m ${t.dias}d` : '—'; });
+  const res = document.getElementById('calc-resultado'); if (res) res.innerHTML = resultadoCalc(r);
+}
+function imprimirCalc() {
+  const c = herr.calc, r = calcular();
+  const filas = c.periodos.filter((p, i) => r.filas[i] && !r.filas[i].error).map(p => {
+    const t = tramo(p.desde, p.hasta);
+    return `<tr><td>${fechaTexto(p.desde)}</td><td>${fechaTexto(p.hasta)}</td><td>${esc(p.rep)}</td><td>${esc(p.calidad)}</td><td>${esc(p.caja)}</td><td>${p.sim ? 'Sí' : ''}</td><td>${t.anios}</td><td>${t.meses}</td><td>${t.dias}</td></tr>`;
+  }).join('');
+  abrirImpresion('Cálculo de periodos jubilatorios', `
+    <h1>Cálculo de periodos jubilatorios</h1>
+    <p><b>Apellido y nombre:</b> ${esc(c.nombre)} &nbsp; <b>Legajo:</b> ${esc(c.legajo)}</p>
+    <p><b>Fecha de nacimiento:</b> ${fechaTexto(c.nac)} &nbsp; <b>Fecha de cese:</b> ${fechaTexto(c.cese)} &nbsp; <b>Edad al cese:</b> ${r.edad ? ymdTexto(r.edad) : '—'}</p>
+    <p><b>Tipo de jubilación:</b> ${esc(c.tipo)} &nbsp; <b>Mejor cargo:</b> ${esc(c.mejorCargo)}</p>
+    <table><thead><tr><th>Desde</th><th>Hasta</th><th>Repartición</th><th>Calidad</th><th>Caja</th><th>Simult.</th><th>Años</th><th>Meses</th><th>Días</th></tr></thead><tbody>${filas}</tbody></table>
+    <p><b>Total periodos de servicio:</b> ${ymdTexto(r.total)}</p>
+    <p><b>Total simultáneos:</b> ${ymdTexto(r.simult)}</p>
+    <p><b>Total deducidos simultáneos:</b> ${r.deducido ? ymdTexto(r.deducido) : '—'}</p>`);
+}
+function abrirImpresion(titulo, cuerpo) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('El navegador bloqueó la ventana. Permití las ventanas emergentes para esta página.'); return; }
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
+    <style>body{font-family:Arial,sans-serif;font-size:12pt;margin:2cm}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #444;padding:4px 6px;text-align:left}h1{font-size:16pt}</style>
+    </head><body>${cuerpo}<script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+}
+
+// =====================================================================
+// 2. Buscador de decretos
+// =====================================================================
+async function cargarDecretos(files) {
+  const nuevos = [];
+  for (const f of files) {
+    const libro = await leerLibro(f);
+    libro.SheetNames.forEach(hoja => {
+      const filas = hojaAFilas(libro, hoja);
+      const iCab = filas.findIndex(r => r.some(c => norm(c) === 'DECRETO'));
+      const cab = iCab >= 0 ? filas[iCab].map(norm) : [];
+      const col = nombres => cab.findIndex(h => nombres.includes(h));
+      const cMes = col(['MES']), cAnio = col(['AÑO', 'ANO']), cDec = col(['DECRETO']), cDisp = col(['DISPOSICION', 'FECHA']), cObs = col(['OBSERVACIONES', 'OBSERVACION', 'DETALLE']);
+      filas.slice(iCab + 1).forEach(r => {
+        const texto = r.map(celdaTexto).filter(Boolean).join(' · ');
+        if (!texto) return;
+        const fila = iCab >= 0
+          ? { mes: celdaTexto(r[cMes]), anio: celdaTexto(r[cAnio]), decreto: celdaTexto(r[cDec]), disp: r[cDisp], obs: celdaTexto(r[cObs]) }
+          : { mes: '', anio: '', decreto: '', disp: '', obs: texto };
+        if (!fila.decreto && !fila.obs) return;      // filas de título ("DICIEMBRE 2025 - ENERO 2026")
+        fila.archivo = f.name; fila.hoja = hoja; fila.todo = norm(texto);
+        fila.legajos = [...fila.todo.matchAll(/LEG(?:AJO)?\.?\s*(?:N[°º]?\s*)?(\d{2,6})/g)].map(m => m[1]);
+        fila.digitos = soloDigitos(texto.replace(/\./g, ''));
+        nuevos.push(fila);
+      });
+    });
+    herr.dec.archivos.push(f.name);
+  }
+  herr.dec.filas.push(...nuevos);
+  return nuevos.length;
+}
+function buscarDecretos() {
+  const q = herr.dec.q.trim();
+  if (!q) return [];
+  const n = norm(q), dig = soloDigitos(q);
+  if (dig && dig.length === n.replace(/[.\s-]/g, '').length) {
+    // Solo números: legajo exacto, número de decreto o DNI dentro del texto.
+    return herr.dec.filas.filter(f => f.legajos.includes(dig) || soloDigitos(f.decreto) === dig || (dig.length >= 7 && f.digitos.includes(dig)))
+      .map(f => ({ ...f, por: f.legajos.includes(dig) ? 'legajo' : soloDigitos(f.decreto) === dig ? 'n.º de decreto' : 'DNI' }));
+  }
+  const palabras = n.replace(/,/g, ' ').split(' ').filter(p => p.length > 1);
+  return herr.dec.filas.filter(f => palabras.every(p => f.todo.includes(p))).map(f => ({ ...f, por: 'nombre' }));
+}
+const dispTexto = v => v instanceof Date ? `${z(v.getDate())}/${z(v.getMonth() + 1)}/${v.getFullYear()}` : celdaTexto(v);
+const clave = f => `${f.archivo}|${f.hoja}|${f.decreto}|${f.obs}`;
+
+function vDecretos() {
+  const d = herr.dec, res = buscarDecretos();
+  return `
+    <p class="sub">Abrí uno o más Excel de decretos (por ejemplo "Decretos agosto 2025 en adelante"). Se leen en esta computadora y no se suben a ningún lado. Buscá por legajo, apellido y nombre, DNI o número de decreto.</p>
+    <label class="archivo">Abrir Excel de decretos<input type="file" accept=".xlsx,.xls,.ods,.csv" multiple data-h="dec-archivo"></label>
+    ${d.archivos.length ? `<p class="sub">Cargados: ${d.archivos.map(esc).join(', ')} — ${d.filas.length} decretos. <button class="link" data-h="dec-limpiar">Quitar</button></p>` : ''}
+    ${d.filas.length ? `
+      <div class="fila"><input type="search" data-h="dec-q" value="${esc(d.q)}" placeholder="Ej.: 5766, Pérez Juan, 26843468" aria-label="Buscar decretos" class="buscador">
+        <button class="btn" data-h="dec-buscar">Buscar</button></div>
+      <div id="dec-res">${resultadosDecretos(res)}</div>` : ''}`;
+}
+function resultadosDecretos(res) {
+  const d = herr.dec;
+  if (!d.q.trim()) return '';
+  if (!res.length) return '<p class="vacio">No se encontraron decretos. Probá con otra forma del nombre, o con el legajo.</p>';
+  return `
+    <p class="sub">${res.length} resultado${res.length > 1 ? 's' : ''}. Tildá los que respaldan la carrera y pasalos a la certificación.</p>
+    <div class="tabla-wrap"><table class="tabla">
+      <thead><tr><th></th><th>Decreto</th><th>Fecha</th><th>Detalle</th><th>Encontrado por</th></tr></thead>
+      <tbody>${res.map(f => `<tr>
+        <td><input type="checkbox" data-h="dec-sel" data-k="${esc(clave(f))}" ${d.sel.has(clave(f)) ? 'checked' : ''} aria-label="Elegir decreto ${esc(f.decreto)}"></td>
+        <td><b>${esc(f.decreto)}</b>${f.anio ? `/${esc(f.anio)}` : ''}<br><small>${esc(f.hoja)}</small></td>
+        <td>${esc(dispTexto(f.disp) || [f.mes, f.anio].filter(Boolean).join(' '))}</td>
+        <td>${esc(f.obs)}</td><td><small>${f.por}</small></td></tr>`).join('')}</tbody>
+    </table></div>
+    <div class="acciones"><button class="btn" data-h="dec-pasar">Pasar elegidos a la certificación</button></div>`;
+}
+function pasarDecretos() {
+  const elegidos = herr.dec.filas.filter(f => herr.dec.sel.has(clave(f)));
+  if (!elegidos.length) { toast('Tildá al menos un decreto'); return; }
+  const c = herr.cert;
+  c.carrera = c.carrera.filter(x => x.fecha || x.texto);
+  elegidos.forEach(f => {
+    const fecha = f.disp instanceof Date ? fechaLargaTexto(ymd(f.disp)) : dispTexto(f.disp) || [f.mes, f.anio].filter(Boolean).join(' ').toLowerCase();
+    const anio = String(f.anio || '').slice(-2);
+    c.carrera.push({ fecha, texto: `${f.obs}${f.decreto ? ` (Dto. ${f.decreto}${anio ? '/' + anio : ''})` : ''}` });
+  });
+  herr.dec.sel.clear();
+  herr.tab = 'certificacion';
+  render();
+  toast(`${elegidos.length} decreto${elegidos.length > 1 ? 's' : ''} agregado${elegidos.length > 1 ? 's' : ''} al detalle de carrera. Revisá y ajustá la redacción.`);
+}
+
+// =====================================================================
+// 3. Certificación de servicios año por año (genera un Word)
+// =====================================================================
+function totalesAnio(a) {
+  const nums = [a.basico, a.dif, a.esc, a.sac].map(aNumero);
+  const base = nums.reduce((t, n) => t + (Number.isFinite(n) ? n : 0), 0);
+  const pct = aNumero(a.pct);
+  return { base, ips: Math.round(base * (Number.isFinite(pct) ? pct : 0)) / 100, invalido: nums.some(n => Number.isNaN(n)) || Number.isNaN(pct) };
+}
+function vCertificacion() {
+  const c = herr.cert;
+  const lista = (arr, tipo, campos) => arr.map((x, i) => `
+    <div class="fila-form">${campos.map(([k, ph, cls, type]) => `<input ${type ? `type="${type}"` : ''} data-h="cert-lista" data-l="${tipo}" data-i="${i}" data-k="${k}" value="${esc(x[k])}" placeholder="${ph}" aria-label="${ph}" class="${cls || ''}">`).join('')}
+      <button class="btn-peligro chico" data-h="cert-quitar" data-l="${tipo}" data-i="${i}" aria-label="Quitar">✕</button></div>`).join('');
+  return `
+    <p class="sub">Completá los datos y descargá la certificación en Word para revisarla e imprimirla. Los importes se escriben como en el recibo (ej. 2.725.819,79). La columna I.P.S. se calcula sola con el % de cada año.</p>
+    <div class="dos">
+      <label>Apellido y nombres<input data-h="cert" data-k="nombre" value="${esc(c.nombre)}" placeholder="PÉREZ, JUAN"></label>
+      <label>DNI<input data-h="cert" data-k="dni" value="${esc(c.dni)}" placeholder="26.843.468"></label>
+    </div>
+    <div class="dos">
+      <label>Código<input data-h="cert" data-k="codigo" value="${esc(c.codigo)}"></label>
+      <label>Trato<select data-h="cert" data-k="trato"><option ${c.trato === 'Sr.' ? 'selected' : ''}>Sr.</option><option ${c.trato === 'Sra.' ? 'selected' : ''}>Sra.</option></select></label>
+    </div>
+    <h3>Importes por año</h3>
+    <div class="tabla-wrap"><table class="tabla tabla-form">
+      <thead><tr><th>Año</th><th>H. Básico</th><th>Dif. H. Básico</th><th>Escalafón</th><th>S.A.C.</th><th>% IPS</th><th>I.P.S.</th><th></th></tr></thead>
+      <tbody>${c.anios.map((a, i) => { const t = totalesAnio(a); return `<tr>
+        ${['anio', 'basico', 'dif', 'esc', 'sac', 'pct'].map(k => `<td><input data-h="cert-anio" data-i="${i}" data-k="${k}" value="${esc(a[k])}" inputmode="decimal" class="${k === 'anio' || k === 'pct' ? 'corto' : ''}" aria-label="${k}"></td>`).join('')}
+        <td class="num" id="cert-ips-${i}">${t.invalido ? '<span class="rojo">revisar</span>' : pesos(t.ips)}</td>
+        <td><button class="btn-peligro chico" data-h="cert-quitar" data-l="anios" data-i="${i}" aria-label="Quitar año">✕</button></td></tr>`; }).join('')}</tbody>
+    </table></div>
+    <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="anios">+ Año</button></div>
+    <label>Los importes son hasta el (opcional)<input type="date" data-h="cert" data-k="hasta" value="${c.hasta}"></label>
+    <h3>Detalle de carrera</h3>
+    <p class="sub">Una línea por designación, reubicación o cese, con su decreto. Podés traerlas desde el buscador de decretos.</p>
+    ${lista(c.carrera, 'carrera', [['fecha', 'Fecha (ej. 06 de junio de 2025)', 'medio'], ['texto', 'Detalle y decreto', 'largo']])}
+    <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="carrera">+ Línea</button></div>
+    <h3>Bonificaciones sujetas a descuentos</h3>
+    ${lista(c.bonif, 'bonif', [['nombre', 'Bonificación', 'largo'], ['pct', '%', 'corto'], ['desde', 'Desde', '', 'date'], ['hasta', 'Hasta', '', 'date']])}
+    <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="bonif">+ Bonificación</button></div>
+    <h3>Descuentos previsionales</h3>
+    ${lista(c.desc, 'desc', [['pct', '%', 'corto'], ['desde', 'Desde', '', 'date'], ['hasta', 'Hasta', '', 'date']])}
+    <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="desc">+ Periodo de descuento</button></div>
+    <label>Fecha de emisión<input type="date" data-h="cert" data-k="emision" value="${c.emision}"></label>
+    <div class="acciones"><button class="btn" data-h="cert-word">Descargar Word</button><button class="btn-sec" data-h="cert-imprimir">Imprimir / PDF</button><button class="btn-sec" data-h="cert-limpiar">Empezar de nuevo</button></div>`;
+}
+function htmlCertificacion() {
+  const c = herr.cert, f = aFechaLocal(c.emision);
+  const agente = c.trato === 'Sra.' ? 'la agente' : 'el agente';
+  const linea = '<span style="letter-spacing:1px">---------------</span>';
+  const filas = c.anios.filter(a => a.anio).map(a => {
+    const t = totalesAnio(a), v = k => aNumero(a[k]) ? pesos(aNumero(a[k])) : '—';
+    return `<tr><td>${esc(a.anio)}</td><td>${v('basico')}</td><td>${v('dif')}</td><td>${v('esc')}</td><td>${v('sac')}</td><td>${pesos(t.ips)}</td></tr>`;
+  }).join('');
+  const carrera = c.carrera.filter(x => x.fecha || x.texto).map(x => `<li>${esc(x.fecha)}${x.fecha ? ': ' : ''}${esc(x.texto)}</li>`).join('');
+  const bonif = c.bonif.filter(b => b.nombre).map(b => `<p style="margin-left:1cm"><b>${esc(b.nombre.toUpperCase())}${b.pct ? ` (${esc(b.pct)}%)` : ''}</b><br>DESDE: ${fechaTexto(b.desde)} – HASTA: ${fechaTexto(b.hasta)}.</p>`).join('');
+  const desc = c.desc.filter(d => d.pct && (d.desde || d.hasta)).map(d => `<p style="margin-left:1cm"><b>DESCUENTOS PREVISIONALES DEL ${esc(d.pct)}%</b><br>DESDE: ${fechaTexto(d.desde)} – HASTA: ${fechaTexto(d.hasta)}.</p>`).join('');
+  const usados = [...new Set(c.anios.map(a => a.pct).filter(Boolean))];
+  return `
+    <h1 style="text-align:center;font-size:14pt;text-decoration:underline">Certificación de Servicios</h1>
+    <p><b>APELLIDO Y NOMBRES:</b> ${esc(c.nombre.toUpperCase())}</p>
+    <p><b>MATRÍCULA INDIVIDUAL:</b> DNI ${esc(c.dni)}</p>
+    <p><b>Código:</b> ${esc(c.codigo)}</p>
+    <table style="border-collapse:collapse;width:100%" border="1" cellpadding="4">
+      <thead><tr><th>Año</th><th>H. Básico</th><th>Dif. H. Básico</th><th>Escalafón</th><th>S.A.C.</th><th>I.P.S.${usados.length === 1 ? ` (${esc(usados[0])}%)` : ''}</th></tr></thead>
+      <tbody>${filas}</tbody>
+    </table>
+    <p>${linea} Los importes están detallados en Pesos. ${linea}</p>
+    <p>${linea} Se deja constancia de que ${c.trato === 'Sra.' ? 'la' : 'el'} ${c.trato} ${esc(c.nombre.toUpperCase())} se desempeñó en esta comuna según el siguiente detalle:</p>
+    <ul>${carrera}</ul>
+    ${c.hasta ? `<p>${linea} Cabe destacar que los importes consignados son hasta el ${fechaTexto(c.hasta)}.</p>` : ''}
+    ${bonif ? `<p>${linea} Cabe mencionar que ${agente} percibió bonificaciones las cuales se encuentran detalladas en Diferencia de Haber Básico y estuvieron sujetas a descuentos previsionales:</p>${bonif}` : ''}
+    ${desc}
+    <p>${linea} Se extiende la presente en la ciudad de Florencio Varela, partido del mismo nombre al día ${f ? z(f.d) : '__'} del mes de ${f ? MESES[f.m - 1] : '______'} del año ${f ? f.y : '____'}. ${linea}</p>
+    <br><br>
+    <table style="width:100%;border-collapse:collapse" border="1" cellpadding="8"><tr><td style="text-align:center"><b>DIRECCIÓN GENERAL</b><br>de Delegación Previsional<br><br><br></td></tr></table>
+    <br><br><br>
+    <table style="width:100%;text-align:center"><tr><td>____________________<br>CONTADURÍA</td><td>____________________<br>GOBIERNO</td><td>____________________<br>INTENDENCIA</td></tr></table>`;
+}
+function descargarWord() {
+  const c = herr.cert;
+  if (!c.nombre.trim()) { toast('Completá apellido y nombres'); return; }
+  if (c.anios.some(a => totalesAnio(a).invalido)) { toast('Hay un importe o % mal escrito (marcado "revisar")'); return; }
+  const doc = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+    <head><meta charset="utf-8"><title>Certificación de Servicios</title>
+    <style>@page{size:21cm 29.7cm;margin:2cm}body{font-family:Arial,sans-serif;font-size:11pt}th,td{font-size:10pt}</style></head>
+    <body>${htmlCertificacion()}</body></html>`;
+  const blob = new Blob(['﻿', doc], { type: 'application/msword' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Certificacion ${c.nombre.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()}.doc`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Certificación descargada. Abrila con Word para revisarla.');
+}
+function refrescarIps(i) {
+  const el = document.getElementById(`cert-ips-${i}`), a = herr.cert.anios[i];
+  if (!el || !a) return;
+  const t = totalesAnio(a);
+  el.innerHTML = t.invalido ? '<span class="rojo">revisar</span>' : pesos(t.ips);
+}
+
+// =====================================================================
+// 4. Padrones por año de nacimiento ("AÑO 61", "AÑO 67"…)
+// =====================================================================
+const GRUPOS_PADRON = [
+  ['completo', 'Legajo completo', t => t.includes('LEGAJO COMPLETO')],
+  ['telex', 'Debe telex', t => t.includes('TELEX')],
+  ['citar', 'Citar / citado', t => /CITA/.test(t)],
+  ['falta', 'Falta o debe documentación', t => /FALTA|DEBE/.test(t) && !t.includes('TELEX')],
+  ['jubilado', 'Ya jubilado / baja', t => /JUBILADO|BAJA/.test(t)],
+];
+async function cargarPadron(file) {
+  const libro = await leerLibro(file);
+  const hoja = libro.SheetNames[0];
+  const filas = hojaAFilas(libro, hoja);
+  const iCab = filas.findIndex(r => r.some(c => norm(c) === 'LEGAJO'));
+  if (iCab < 0) throw new Error('No encontré la columna LEGAJO en la primera hoja.');
+  const cab = filas[iCab].map(c => celdaTexto(c));
+  const usadas = cab.map((h, i) => h ? i : -1).filter(i => i >= 0);
+  const datos = filas.slice(iCab + 1).filter(r => r.some(c => celdaTexto(c))).map(r => {
+    const celdas = usadas.map(i => celdaTexto(r[i]));
+    const extra = r.slice(cab.length).map(celdaTexto).filter(Boolean);    // columnas sin título (ej. "CARGADO …")
+    return { celdas, extra, todo: norm([...celdas, ...extra].join(' ')) };
+  });
+  herr.pad = { archivo: `${file.name} (${hoja})`, columnas: usadas.map(i => cab[i]), filas: datos, q: '', filtro: 'todos' };
+}
+function filasPadron() {
+  const p = herr.pad, q = norm(p.q);
+  const g = GRUPOS_PADRON.find(x => x[0] === p.filtro);
+  return p.filas.filter(f => (!g || g[2](f.todo)) && (!q || q.split(' ').every(w => f.todo.includes(w))));
+}
+function vPadrones() {
+  const p = herr.pad;
+  const lista = p.filas.length ? filasPadron() : [];
+  return `
+    <p class="sub">Abrí el Excel de un año (por ejemplo "AÑO 61"). Se muestra acá para buscar y filtrar por situación. No se guarda nada.</p>
+    <label class="archivo">Abrir padrón<input type="file" accept=".xlsx,.xls,.ods,.csv" data-h="pad-archivo"></label>
+    ${p.filas.length ? `
+      <p class="sub">${esc(p.archivo)} — ${p.filas.length} personas.</p>
+      <div class="chips">
+        <button class="chip-btn ${p.filtro === 'todos' ? 'act' : ''}" data-h="pad-filtro" data-k="todos">Todos <span>${p.filas.length}</span></button>
+        ${GRUPOS_PADRON.map(([k, t, fn]) => `<button class="chip-btn ${p.filtro === k ? 'act' : ''}" data-h="pad-filtro" data-k="${k}">${t} <span>${p.filas.filter(f => fn(f.todo)).length}</span></button>`).join('')}
+      </div>
+      <input type="search" data-h="pad-q" value="${esc(p.q)}" placeholder="Buscar por legajo, nombre, oficina…" aria-label="Buscar en el padrón" class="buscador">
+      <div id="pad-res">${tablaPadron(lista)}</div>` : ''}`;
+}
+function tablaPadron(lista) {
+  const p = herr.pad, max = 300;
+  return `
+    <p class="sub">${lista.length} resultado${lista.length === 1 ? '' : 's'}${lista.length > max ? ` (se muestran los primeros ${max})` : ''}.</p>
+    <div class="tabla-wrap"><table class="tabla chica">
+      <thead><tr>${p.columnas.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${lista.slice(0, max).map(f => `<tr>${f.celdas.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+// =====================================================================
+// 5. Copias de seguridad
+// =====================================================================
+const RESP_KEY = 'tareasfv_ultimo_respaldo';
+function diasDesdeRespaldo() {
+  let f = null;
+  try { f = localStorage.getItem(RESP_KEY); } catch (e) { /* sin almacenamiento */ }
+  if (!f) return null;
+  return Math.floor((aFecha(hoy()) - aFecha(f)) / 86400000);
+}
+function avisoRespaldo() {
+  const d = diasDesdeRespaldo();
+  if (d !== null && d < 7) return '';
+  return `<p class="alerta-txt">${d === null ? 'No hay registro de copias de seguridad en esta computadora.' : `Hace ${d} días que no se hace una copia de seguridad.`} <a href="#/herramientas" data-h="ir-respaldo">Ver cómo hacerla</a></p>`;
+}
+function vRespaldo() {
+  const d = diasDesdeRespaldo();
+  return `
+    <p class="sub">El control de decretos anterior a agosto de 2025 se perdió porque estaba en un solo archivo. Para que no vuelva a pasar, una vez por semana copiá los Excel de control a otro lugar.</p>
+    <ol class="pasos">
+      <li>Juntá los archivos de control: decretos, altas, padrones por año y la planilla de cálculo.</li>
+      <li>Copialos a <b>un pendrive</b> y también a <b>Google Drive</b> (o al lugar que indique sistemas).</li>
+      <li>Poné la fecha en el nombre de la carpeta, por ejemplo <i>Respaldo 2026-12-06</i>, así quedan varias versiones y no se pisan.</li>
+      <li>Tocá el botón de abajo para registrar que lo hiciste. La web te avisa cuando pase una semana.</li>
+    </ol>
+    <p><b>Último respaldo registrado en esta computadora:</b> ${d === null ? 'ninguno' : d === 0 ? 'hoy' : `hace ${d} día${d > 1 ? 's' : ''}`}</p>
+    <button class="btn" data-h="resp-hecho">Hice la copia de seguridad hoy</button>`;
+}
+
+// =====================================================================
+// Vista principal de Herramientas
+// =====================================================================
+function vHerramientas() {
+  const tabs = [['calculadora', 'Calculadora de servicios'], ['decretos', 'Buscador de decretos'], ['certificacion', 'Certificación año por año'], ['padrones', 'Padrones por año'], ['respaldo', 'Copias de seguridad']];
+  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, padrones: vPadrones, respaldo: vRespaldo };
+  return `
+    <div class="cabecera"><div><h1>Herramientas</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.</p></div></div>
+    <div class="tabs">${tabs.map(([id, t]) => `<button class="tab ${herr.tab === id ? 'act' : ''}" data-h="tab" data-k="${id}">${t}</button>`).join('')}</div>
+    <section class="bloque herramienta form">${vistas[herr.tab]()}</section>`;
+}
+
+// ---------- eventos de Herramientas ----------
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-h]');
+  if (!b || b.matches('input')) return;
+  const h = b.dataset.h, i = Number(b.dataset.i), k = b.dataset.k, l = b.dataset.l;
+  switch (h) {
+    case 'tab': herr.tab = k; break;
+    case 'ir-respaldo': e.preventDefault(); herr.tab = 'respaldo'; if (ruta() !== 'herramientas') { location.hash = '#/herramientas'; return; } break;
+    case 'calc-agregar': herr.calc.periodos.push(nuevoPeriodo()); break;
+    case 'calc-agregar-sim': herr.calc.periodos.push(nuevoPeriodo(true)); break;
+    case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;
+    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = { nombre: '', legajo: '', nac: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] }; break;
+    case 'calc-imprimir': imprimirCalc(); return;
+    case 'dec-buscar': { const el = $('[data-h="dec-q"]'); herr.dec.q = el ? el.value : ''; break; }
+    case 'dec-limpiar': herr.dec = { archivos: [], filas: [], q: '', sel: new Set() }; break;
+    case 'dec-pasar': pasarDecretos(); return;
+    case 'cert-agregar': herr.cert[l].push(l === 'anios' ? { anio: '', basico: '', dif: '', esc: '', sac: '', pct: '14' } : l === 'carrera' ? { fecha: '', texto: '' } : l === 'bonif' ? { nombre: '', pct: '', desde: '', hasta: '' } : { pct: '14', desde: '', hasta: '' }); break;
+    case 'cert-quitar': herr.cert[l].splice(i, 1); break;
+    case 'cert-word': descargarWord(); return;
+    case 'cert-imprimir': abrirImpresion('Certificación de Servicios', htmlCertificacion()); return;
+    case 'cert-limpiar': if (!confirm('¿Borrar todos los datos de la certificación?')) return; herr.cert = nuevaCert(); break;
+    case 'pad-filtro': herr.pad.filtro = k; break;
+    case 'resp-hecho': try { localStorage.setItem(RESP_KEY, hoy()); } catch (err) { /* nada */ } toast('Copia de seguridad registrada'); break;
+    default: return;
+  }
+  render();
+});
+
+document.addEventListener('input', e => {
+  const el = e.target, h = el.dataset?.h;
+  if (!h) return;
+  const i = Number(el.dataset.i), k = el.dataset.k;
+  const valor = el.type === 'checkbox' ? el.checked : el.value;
+  if (h === 'calc') { herr.calc[k] = valor; refrescarCalc(); }
+  else if (h === 'calc-per') { herr.calc.periodos[i][k] = valor; refrescarCalc(); }
+  else if (h === 'cert') herr.cert[k] = valor;
+  else if (h === 'cert-anio') { herr.cert.anios[i][k] = valor; refrescarIps(i); }
+  else if (h === 'cert-lista') herr.cert[el.dataset.l][i][k] = valor;
+  else if (h === 'dec-q') herr.dec.q = valor;
+  else if (h === 'pad-q') { herr.pad.q = valor; const r = $('#pad-res'); if (r) r.innerHTML = tablaPadron(filasPadron()); }
+});
+
+document.addEventListener('change', async e => {
+  const el = e.target, h = el.dataset?.h;
+  if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
+  if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
+  if (h === 'dec-archivo' || h === 'pad-archivo') {
+    const files = [...el.files];
+    if (!files.length) return;
+    toast('Leyendo el archivo…');
+    try {
+      if (h === 'dec-archivo') { const n = await cargarDecretos(files); toast(`${n} decretos leídos`); }
+      else { await cargarPadron(files[0]); toast('Padrón cargado'); }
+    } catch (err) { toast(err.message || 'No se pudo leer el archivo'); }
+    render();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.dataset?.h === 'dec-q') { e.preventDefault(); herr.dec.q = e.target.value; render(); }
+});

@@ -167,3 +167,32 @@ dialog::backdrop { background: rgba(15, 30, 50, .5); }
 .login-card .form .btn { width: 100%; }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
 .tabla tr.inactivo td { opacity: .55; }
+
+/* ---- etapa 4: herramientas ---- */
+.herramienta { background: #fff; border: 1px solid var(--borde); border-radius: 12px; }
+.herramienta h3 { margin: 10px 0 0; font-size: 1rem; color: var(--azul); }
+.herramienta input[type="checkbox"] { width: auto; }
+.tabla-form td { padding: 4px; vertical-align: middle; }
+.tabla-form input { padding: 6px 6px; min-width: 80px; }
+.tabla-form input.corto, .fila-form input.corto { min-width: 60px; width: 70px; }
+.tabla-form .num, .tabla .num { text-align: right; white-space: nowrap; }
+.fila-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fila-form input { flex: 1 1 140px; }
+.fila-form input.medio { flex: 1 1 200px; }
+.fila-form input.largo { flex: 3 1 260px; }
+.fila-form input[type="date"] { flex: 0 1 160px; }
+.resultado { display: grid; gap: 6px; background: var(--azul-claro); border-radius: 10px; padding: 14px; }
+.resultado div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.resultado .grande b { font-size: 1.15rem; color: var(--azul); }
+.archivo { display: inline-flex !important; flex-direction: column; gap: 6px; padding: 14px; border: 2px dashed var(--borde); border-radius: 10px; cursor: pointer; }
+.buscador { max-width: 460px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip-btn { background: #fff; border: 1px solid var(--borde); border-radius: 99px; padding: 5px 12px; font-size: .85rem; color: var(--sub); }
+.chip-btn.act { background: var(--azul); border-color: var(--azul); color: #fff; }
+.chip-btn span { font-weight: 700; margin-left: 4px; }
+.tabla.chica td, .tabla.chica th { font-size: .8rem; padding: 6px 8px; }
+.pasos { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.tabla-form input[type="date"] { min-width: 122px; }
+.tabla-form td.centro { text-align: center; }
+.fila-form input.corto { flex: 0 0 70px; }
+.tabla-form th { padding-left: 4px; padding-right: 4px; }

@@ -52,6 +52,7 @@ const nombre = id => id === 'todos' ? 'Todo el equipo' : (db.users.find(u => u.i
 const activos = () => db.users.filter(u => u.activo);
 const equipo = () => activos().filter(u => u.rol !== 'soporte');          // quienes pueden recibir tareas
 const puedeEditar = x => esDir() || x.creadoPor === me()?.id;
+const usaHerramientas = () => esDir();   // calculadora, decretos, certificación, padrones
 
 // ---------- datos (Supabase) ----------
 async function recargar() {
@@ -139,10 +140,11 @@ function render() {
   if (!me() || !me().activo) { app.className = ''; app.innerHTML = vSinPerfil(); return; }
   if (me().debeCambiarClave) { app.className = ''; app.innerHTML = vClaveNueva(true); return; }
   let r = ruta();
-  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, equipo: vEquipo };
-  if (!vistas[r] || (r === 'equipo' && !veTodo())) r = 'inicio';
+  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, equipo: vEquipo, herramientas: vHerramientas };
+  if (!vistas[r] || (r === 'equipo' && !veTodo()) || (r === 'herramientas' && !usaHerramientas())) r = 'inicio';
   const sinLeer = notasVisibles().filter(noLeida).length;
   const links = [['inicio', 'Inicio', '⌂'], ['tareas', 'Tareas', '✓'], ['notas', 'Notas', '✎'], ['checklists', 'Checklists', '☰']];
+  if (usaHerramientas()) links.push(['herramientas', 'Herramientas', '⚒']);
   if (veTodo()) links.push(['equipo', 'Equipo', '◉']);
   app.className = 'shell';
   app.innerHTML = `
@@ -238,6 +240,7 @@ function vInicio() {
     <div class="cards">${cards.map(([tab, t, n, c]) => `
       <button class="card-num ${c}" data-a="ir-tab" data-tab="${tab}"><span class="num">${n}</span><span>${t}</span></button>`).join('')}
     </div>
+    ${usaHerramientas() ? avisoRespaldo() : ''}
     ${sinLeer.length ? `<section class="bloque"><h2>Avisos sin leer</h2>${sinLeer.map(tarjetaNota).join('')}</section>` : ''}
     <section class="bloque"><h2>Para hoy</h2>
       ${g.vencidas.length ? `<p class="alerta-txt">Hay ${g.vencidas.length} tarea${g.vencidas.length > 1 ? 's' : ''} vencida${g.vencidas.length > 1 ? 's' : ''}. <a href="#/tareas" data-a="ir-tab" data-tab="vencidas">Ver</a></p>` : ''}
@@ -433,9 +436,21 @@ function formNota() {
     }), 'Nota publicada'));
 }
 
+// Plantillas de pasos por trámite. Son un punto de partida: se pueden editar antes de crear la checklist.
+const PLANTILLAS_CL = {
+  'Certificación de servicios en papel': ['Buscar el legajo', 'Reconstruir la carrera en el municipio', 'Buscar el decreto de cada designación, reubicación y cese', 'Pedir a Legislación / Archivo los decretos que falten', 'Cargar los importes año por año', 'Revisar el % de aporte de cada año', 'Armar la certificación y revisarla', 'Pasar a firma: Contaduría, Gobierno e Intendencia', 'Entregar y registrar la entrega'],
+  'Certificación de servicios digital (SAP)': ['Buscar el legajo', 'Verificar la carrera y los decretos', 'Cargar en el SAP del IPS', 'Revisar el cálculo del sistema', 'Imprimir y pasar a firma', 'Entregar y registrar la entrega'],
+  'Jubilación': ['Citar a la persona', 'Verificar que el legajo esté completo', 'Pedir telex / certificación de otras cajas si tiene aportes', 'Hacer el cálculo de servicios', 'Preparar la documentación para el IPS', 'Registrar el estado en el padrón del año'],
+  'Pensión': ['Recibir la documentación del familiar', 'Verificar el legajo del agente fallecido', 'Preparar la documentación', 'Sacar turno en el IPS', 'Avisar al familiar fecha, hora y qué llevar', 'Registrar la entrega'],
+  'Alta en SAP': ['Recibir la documentación del alta', 'Verificar el decreto de designación', 'Cargar el alta en el SAP del IPS', 'Registrar en el control de altas'],
+  'Baja en SAP': ['Recibir el decreto de baja (jubilación, renuncia, cesantía o fallecimiento)', 'Cargar la baja en el SAP del IPS', 'Registrar en el control de decretos'],
+  'Movimiento en SAP': ['Recibir la novedad de RRHH o el decreto', 'Cargar el movimiento en el SAP (categoría, sector o planta)', 'Registrar en el control de decretos'],
+};
+
 function formChecklist() {
   abrirModal(`
     <form class="form"><h2>Nueva checklist</h2>
+      <label>Usar una plantilla (opcional)<select data-a="plantilla-cl"><option value="">Ninguna, la escribo yo</option>${Object.keys(PLANTILLAS_CL).map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
       <label>Título<input name="titulo" required maxlength="150"></label>
       <label>Para<select name="para">${opcionesPersonas('todos', true)}</select></label>
       <label>Ítems (uno por línea)<textarea name="items" rows="6" required placeholder="Buscar legajo&#10;Armar carrera&#10;Buscar decretos"></textarea></label>
@@ -564,6 +579,11 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.a === 'filtro') { ui.filtroPersona = el.value; render(); return; }
+  if (el.dataset.a === 'plantilla-cl') {
+    const f = el.form, pasos = PLANTILLAS_CL[el.value];
+    if (pasos) { f.titulo.value = el.value; f.items.value = pasos.join('\n'); }
+    return;
+  }
   if (el.dataset.a === 'check') {
     el.disabled = true;
     await guardar(sb.from('checklist_items').update({ hecho: el.checked }).eq('id', el.dataset.it));
