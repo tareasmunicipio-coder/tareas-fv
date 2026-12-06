@@ -415,7 +415,7 @@ async function indexarCarpeta(dir, ruta = '', lista = [], nivel = 0) {
   if (nivel > 6 || lista.length > 30000) return lista;
   for await (const [nombre, h] of dir.entries()) {
     if (h.kind === 'directory') await indexarCarpeta(h, `${ruta}${nombre}/`, lista, nivel + 1);
-    else if (EXT_ESCANEO.test(nombre)) lista.push({ nombre, ruta: ruta + nombre, abrir: () => h.getFile(), nums: gruposNumeros(nombre) });
+    else if (EXT_ESCANEO.test(nombre)) lista.push({ nombre, ruta: ruta + nombre, abrir: () => h.getFile(), nums: gruposNumeros(nombre), anios: gruposNumeros(ruta) });
   }
   return lista;
 }
@@ -442,15 +442,22 @@ async function reabrirCarpeta() {
 }
 idbLeer('legislacion').then(d => { if (d) { herr.carpeta.guardada = true; herr.carpeta.nombreGuardado = d.name; } }).catch(() => {});
 
-// Archivos de la carpeta que corresponden a un decreto: el número tiene que aparecer en el nombre;
-// si además aparece el año (2025 o 25), va primero.
+// Archivos de la carpeta que corresponden a un decreto. En Legislación están ordenados por año
+// (una carpeta por año: "1995", "1996"… o "95", "96"…) y dentro, por número de decreto.
+// Como los números se repiten cada año, si se sabe el año solo vale el archivo de ese año.
+function anioCompleto(a) {
+  const d = soloDigitos(a);
+  if (d.length === 2) return (Number(d) > 50 ? '19' : '20') + d;
+  return d.length === 4 ? d : '';
+}
 function archivosDeDecreto(numero, anio) {
   const n = soloDigitos(numero).replace(/^0+(?=\d)/, '');
   if (!n) return [];
-  const a4 = soloDigitos(anio), a2 = a4.slice(-2);
-  return herr.carpeta.archivos.filter(f => f.nums.includes(n))
-    .map(f => ({ f, puntos: a4 && (f.nums.includes(a4) || f.nums.includes(a2)) ? 2 : 1 }))
-    .sort((x, y) => y.puntos - x.puntos).map(x => x.f);
+  const a4 = anioCompleto(anio), a2 = a4.slice(-2);
+  const conNumero = herr.carpeta.archivos.filter(f => f.nums[0] === n || f.nums.includes(n));
+  if (!a4) return conNumero.sort((x, y) => x.ruta.localeCompare(y.ruta));
+  const delAnio = f => f.anios.includes(a4) || f.anios.includes(a2) || f.nums.includes(a4) || (f.nums.length > 1 && f.nums.slice(1).includes(a2));
+  return conNumero.filter(delAnio);
 }
 async function abrirEscaneo(ruta) {
   const f = herr.carpeta.archivos.find(x => x.ruta === ruta);
@@ -858,7 +865,7 @@ document.addEventListener('change', async e => {
   if (h === 'carpeta-input') {
     // Navegadores sin selector de carpetas: se reciben los archivos de la carpeta elegida.
     herr.carpeta.archivos = [...el.files].filter(f => EXT_ESCANEO.test(f.name))
-      .map(f => ({ nombre: f.name, ruta: f.webkitRelativePath || f.name, abrir: async () => f, nums: gruposNumeros(f.name) }));
+      .map(f => ({ nombre: f.name, ruta: f.webkitRelativePath || f.name, abrir: async () => f, nums: gruposNumeros(f.name), anios: gruposNumeros((f.webkitRelativePath || '').split('/').slice(0, -1).join('/')) }));
     herr.carpeta.nombre = (el.files[0]?.webkitRelativePath || '').split('/')[0] || 'elegida';
     toast(`${herr.carpeta.archivos.length} archivos encontrados en la carpeta`); render(); return;
   }
