@@ -7,6 +7,9 @@ Pasos para dejar funcionando el login real y los datos compartidos. Se hacen una
 2. Pegar todo el contenido de `supabase/esquema.sql` y tocar **Run**.
 3. Tiene que terminar con "Success. No rows returned".
 
+## 1b. Activar Novedades de personal
+Igual que el paso 1, pero con el archivo `supabase/novedades.sql`. Crea la tabla donde se registran las altas, bajas y movimientos a cargar en el SAP (solo legajo y decreto, sin nombres). Si no se corre, la web funciona igual y la sección Novedades muestra un aviso.
+
 ## 2. Cerrar el registro libre
 Supabase → **Authentication** → **Sign In / Providers** (o **Settings**):
 - Desactivar **Allow new users to sign up**.

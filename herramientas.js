@@ -141,13 +141,39 @@ function estimarJubilacion(nac, ingreso) {
   return { e60, e65, s35, ordinaria, edadAvanzada, primera };
 }
 
+// Porcentaje del haber según el Decreto-Ley 9650/80 (régimen general):
+// - Ordinaria: 70% (art. 41); 75% si todos los servicios fueron con aportes al IPS (art. 43).
+//   Si al cese supera la edad requerida (60) en 3 años suma 5 puntos; en 5 años o más, 10 (arts. 42 y 43).
+// - Edad avanzada (art. 46): 50% del haber de la ordinaria + 2 puntos por cada año de servicio que pase de 10,
+//   con tope del 100% de la ordinaria.
+function porcentajeHaber(c, r) {
+  const tipo = norm(c.tipo);
+  const comunes = c.periodos.filter(p => !p.sim && p.desde && p.hasta);
+  const purosAuto = comunes.length > 0 && comunes.every(p => norm(p.caja) === 'IPS');
+  const puros = c.purosManual ?? purosAuto;
+  const base = puros ? 75 : 70;
+  const exceso = r.edad ? r.edad.anios - 60 : 0;
+  const extra = exceso >= 5 ? 10 : exceso >= 3 ? 5 : 0;
+  const ordinaria = base + extra;
+  if (tipo.includes('EDAD AVANZADA')) {
+    const anios = r.deducido ? r.deducido.anios : 0;
+    if (anios < 10) return { tipo: 'edad', puros, purosAuto, error: 'Para edad avanzada hacen falta al menos 10 años de servicio con aportes.' };
+    const sobreOrd = Math.min(100, 50 + 2 * (anios - 10));
+    return { tipo: 'edad', puros, purosAuto, anios, sobreOrd, base, pct: Math.round(base * sobreOrd) / 100 };
+  }
+  if (tipo.includes('ORDINARIA')) return { tipo: 'ordinaria', puros, purosAuto, base, extra, exceso, pct: ordinaria };
+  return null;
+}
+
 function calcular() {
   const c = herr.calc;
   const filas = c.periodos.map(p => tramo(p.desde, p.hasta));
   const validos = (sim) => c.periodos.map((p, i) => ({ p, t: filas[i] })).filter(x => x.p.sim === sim && x.t && !x.t.error).map(x => x.t);
   const total = sumar(validos(false)), simult = sumar(validos(true));
   const neto = enDias(total) - enDias(simult);
-  return { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese), antig: edad(c.ingreso, c.cese), est: estimarJubilacion(c.nac, c.ingreso) };
+  const r = { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese), antig: edad(c.ingreso, c.cese), est: estimarJubilacion(c.nac, c.ingreso) };
+  r.haber = porcentajeHaber(c, r);
+  return r;
 }
 
 function vCalculadora() {
@@ -198,7 +224,25 @@ function resultadoCalc(r) {
     <div class="grande"><span>Total deducidos simultáneos</span><b>${r.deducido ? ymdTexto(r.deducido) : '<span class="rojo">Los simultáneos superan al total</span>'}</b></div>
     <div><span>Edad al cese</span><b>${r.edad ? ymdTexto(r.edad) : '—'}</b></div>
     <div><span>Antigüedad en el municipio al cese</span><b>${r.antig ? ymdTexto(r.antig) : '—'}</b></div>
+    ${bloqueHaber(r.haber)}
     ${bloqueEstimacion(r.est)}`;
+}
+function bloqueHaber(h) {
+  if (!h) return '<p class="sub">Elegí el tipo de jubilación (en "Más opciones") para ver el porcentaje del haber.</p>';
+  const c = herr.calc;
+  const puros = `<label class="check"><input type="checkbox" data-h="calc-puros" ${h.puros ? 'checked' : ''}> Todos los servicios con aportes al IPS (años puros)
+    ${c.purosManual === undefined ? '<small class="auto">detectado por la columna Caja</small>' : '<button class="link" data-h="calc-puros-auto">volver a lo automático</button>'}</label>`;
+  if (h.error) return `<div class="estimacion"><h3>Porcentaje del haber</h3><p class="rojo">${h.error}</p></div>`;
+  const detalle = h.tipo === 'ordinaria'
+    ? `Base ${h.base}% (${h.puros ? 'años puros al IPS' : 'servicios mixtos'})${h.extra ? ` + ${h.extra} puntos por superar en ${h.exceso} años la edad requerida` : ''}.`
+    : `${h.sobreOrd}% del haber de la ordinaria (50% + 2 puntos por cada uno de los ${h.anios - 10} años que pasan de 10), sobre una base de ${h.base}%.`;
+  return `
+    <div class="estimacion">
+      <h3>Porcentaje del haber</h3>
+      <div class="grande"><span>${h.tipo === 'ordinaria' ? 'Jubilación ordinaria' : 'Jubilación por edad avanzada'}</span><b>${String(h.pct).replace('.', ',')}% de la remuneración</b></div>
+      <p class="sub">${detalle} Según el Decreto-Ley 9650/80 (régimen general). Revisar siempre.</p>
+      ${puros}
+    </div>`;
 }
 function bloqueEstimacion(e) {
   if (!e) return '<p class="sub">Cargá la fecha de nacimiento y la de ingreso para ver la fecha estimada de jubilación.</p>';
@@ -233,6 +277,7 @@ function imprimirCalc() {
     <p><b>Total periodos de servicio:</b> ${ymdTexto(r.total)}</p>
     <p><b>Total simultáneos:</b> ${ymdTexto(r.simult)}</p>
     <p><b>Total deducidos simultáneos:</b> ${r.deducido ? ymdTexto(r.deducido) : '—'}</p>
+    ${r.haber && !r.haber.error ? `<p><b>Porcentaje del haber:</b> ${String(r.haber.pct).replace('.', ',')}% de la remuneración (${r.haber.tipo === 'ordinaria' ? 'jubilación ordinaria' : 'jubilación por edad avanzada'}; ${r.haber.puros ? 'años puros al IPS' : 'servicios mixtos'}).</p>` : ''}
     ${r.est && r.est.ordinaria ? `<p><b>Estimación (régimen general):</b> jubilación ordinaria al ${fechaTexto(r.est.ordinaria)}; edad avanzada al ${fechaTexto(r.est.edadAvanzada)}.</p>` : ''}`);
 }
 function abrirImpresion(titulo, cuerpo) {
@@ -559,6 +604,7 @@ document.addEventListener('click', async e => {
     case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;
     case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = nuevaCalc(); break;
     case 'calc-mas': herr.calc.mas = !herr.calc.mas; break;
+    case 'calc-puros-auto': delete herr.calc.purosManual; break;
     case 'calc-imprimir': imprimirCalc(); return;
     case 'dec-buscar': { const el = $('[data-h="dec-q"]'); herr.dec.q = el ? el.value : ''; break; }
     case 'dec-limpiar': herr.dec = { archivos: [], filas: [], q: '', sel: new Set() }; break;
@@ -610,6 +656,7 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', async e => {
   const el = e.target, h = el.dataset?.h;
+  if (h === 'calc-puros') { herr.calc.purosManual = el.checked; refrescarCalc(); return; }
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
   if (h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) { autocompletarCalc(); renderConFoco(); return; }
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }

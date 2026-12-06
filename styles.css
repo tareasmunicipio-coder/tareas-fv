@@ -208,3 +208,10 @@ dialog::backdrop { background: rgba(15, 30, 50, .5); }
 .acciones.fila input.corto { width: 80px; padding: 6px 8px; }
 [hidden] { display: none !important; }
 .resultado .estimacion { display: grid; }
+.info-txt { background: var(--azul-claro); color: var(--azul); padding: 10px 12px; border-radius: 8px; }
+.t-corto { display: none; }
+@media (max-width: 560px) {
+  .nav a { font-size: .66rem; }
+  .t-largo { display: none; }
+  .t-corto { display: inline; }
+}

@@ -33,6 +33,13 @@ const TIPOS = {
   alta_sap: 'Alta SAP', baja_sap: 'Baja SAP', movimiento_sap: 'Movimiento SAP', decreto: 'Decreto',
   certificacion: 'Certificación de servicios',
 };
+const NOV_TIPOS = {
+  alta: 'Alta / designación', baja_jubilacion: 'Baja por jubilación', baja_renuncia: 'Baja por renuncia', baja_cesantia: 'Baja por cesantía',
+  baja_fallecimiento: 'Baja por fallecimiento', baja_otra: 'Baja (otra)', cambio_categoria: 'Cambio de categoría', cambio_sector: 'Cambio de sector',
+  cambio_planta: 'Cambio de planta (temporario a permanente)', reubicacion: 'Reubicación', licencia: 'Licencia', otra: 'Otra',
+};
+const NOV_ORIGEN = { rrhh: 'Secretaría de RRHH', decreto: 'Decreto', otro: 'Otro' };
+const NOV_DIAS_ALERTA = 7;   // pendientes de cargar en el SAP con más días que esto se marcan en rojo
 
 // ---------- estado ----------
 let sesion = null;       // sesión de Supabase
@@ -40,7 +47,7 @@ let db = vacio();        // datos visibles para esta persona
 let cargando = true;
 const ui = { tab: 'hoy', filtroPersona: 'todas', error: '' };
 
-function vacio() { return { users: [], tareas: [], notas: [], checklists: [] }; }
+function vacio() { return { users: [], tareas: [], notas: [], checklists: [], novedades: [] }; }
 
 const me = () => db.users.find(u => u.id === sesion?.user?.id);
 const rol = () => me()?.rol;
@@ -66,6 +73,8 @@ async function recargar() {
   ]);
   const err = [p, t, n, l, c, i].find(r => r.error);
   if (err) throw err.error;
+  // Novedades va aparte: si la tabla todavía no se creó (novedades.sql), el resto sigue andando.
+  const nov = await sb.from('novedades').select('*');
   const leidas = l.data || [];
   db = {
     users: (p.data || []).map(u => ({ id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, rol: u.rol, activo: u.activo, debeCambiarClave: u.debe_cambiar_clave })),
@@ -81,6 +90,10 @@ async function recargar() {
       id: x.id, titulo: x.titulo, para: x.para ?? 'todos', creadoPor: x.creado_por, creadoEn: x.creado_en,
       items: (i.data || []).filter(it => it.checklist_id === x.id).sort((a, b) => a.orden - b.orden)
         .map(it => ({ id: it.id, texto: it.texto, hecho: it.hecho, hechoPor: it.hecho_por })),
+    })),
+    novedades: nov.error ? null : (nov.data || []).map(x => ({
+      id: x.id, tipo: x.tipo, legajo: x.legajo, decreto: x.decreto, fecha: x.fecha, origen: x.origen, observacion: x.observacion,
+      responsable: x.responsable, estado: x.estado, cargadaPor: x.cargada_por, cargadaEn: x.cargada_en, creadoPor: x.creado_por, creadoEn: x.creado_en,
     })),
   };
 }
@@ -140,11 +153,11 @@ function render() {
   if (!me() || !me().activo) { app.className = ''; app.innerHTML = vSinPerfil(); return; }
   if (me().debeCambiarClave) { app.className = ''; app.innerHTML = vClaveNueva(true); return; }
   let r = ruta();
-  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, equipo: vEquipo, herramientas: vHerramientas };
+  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, novedades: vNovedades, equipo: vEquipo, herramientas: vHerramientas };
   if (!vistas[r] || (r === 'equipo' && !veTodo()) || (r === 'herramientas' && !usaHerramientas())) r = 'inicio';
   const sinLeer = notasVisibles().filter(noLeida).length;
-  const links = [['inicio', 'Inicio', '⌂'], ['tareas', 'Tareas', '✓'], ['notas', 'Notas', '✎'], ['checklists', 'Checklists', '☰']];
-  if (usaHerramientas()) links.push(['herramientas', 'Herramientas', '⚒']);
+  const links = [['inicio', 'Inicio', '⌂'], ['tareas', 'Tareas', '✓'], ['novedades', 'Novedades', '⇄'], ['notas', 'Notas', '✎'], ['checklists', 'Checklists', '☰']];
+  if (usaHerramientas()) links.push(['herramientas', 'Herramientas', '⚒', 'Herram.']);
   if (veTodo()) links.push(['equipo', 'Equipo', '◉']);
   app.className = 'shell';
   app.innerHTML = `
@@ -157,8 +170,8 @@ function render() {
         <button class="btn-sec chico" data-a="salir">Salir</button>
       </div>
     </header>
-    <nav class="nav">${links.map(([id, t, i]) => `
-      <a href="#/${id}" class="${r === id ? 'act' : ''}"><span class="ico">${i}</span><span>${t}</span>${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}</a>`).join('')}
+    <nav class="nav">${links.map(([id, t, i, corto]) => `
+      <a href="#/${id}" class="${r === id ? 'act' : ''}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}</a>`).join('')}
     </nav>
     <main class="main">${vistas[r]()}</main>`;
 }
@@ -241,6 +254,7 @@ function vInicio() {
       <button class="card-num ${c}" data-a="ir-tab" data-tab="${tab}"><span class="num">${n}</span><span>${t}</span></button>`).join('')}
     </div>
     ${usaHerramientas() ? avisoRespaldo() : ''}
+    ${resumenNovedades()}
     ${sinLeer.length ? `<section class="bloque"><h2>Avisos sin leer</h2>${sinLeer.map(tarjetaNota).join('')}</section>` : ''}
     <section class="bloque"><h2>Para hoy</h2>
       ${g.vencidas.length ? `<p class="alerta-txt">Hay ${g.vencidas.length} tarea${g.vencidas.length > 1 ? 's' : ''} vencida${g.vencidas.length > 1 ? 's' : ''}. <a href="#/tareas" data-a="ir-tab" data-tab="vencidas">Ver</a></p>` : ''}
@@ -370,6 +384,115 @@ function vEquipo() {
       }).join('')}</tbody>
     </table></div>
     <p class="sub">Para sumar a alguien nuevo, la persona de soporte le crea el usuario en Supabase con una contraseña provisoria. Al entrar por primera vez, el sistema le pide que elija la suya.</p>`;
+}
+
+// ---------- novedades de personal ----------
+const diasDesde = iso => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+const novPendientes = () => (db.novedades || []).filter(n => n.estado === 'pendiente');
+const novAtrasadas = () => novPendientes().filter(n => diasDesde(n.creadoEn) > NOV_DIAS_ALERTA);
+const puedeCargarNov = () => rol() && rol() !== 'soporte';
+
+function resumenNovedades() {
+  if (!db.novedades) return '';
+  const pend = novPendientes(), mias = pend.filter(n => n.responsable === me().id), atr = novAtrasadas();
+  if (!pend.length) return '';
+  return `<p class="${atr.length ? 'alerta-txt' : 'info-txt'}">Hay ${pend.length} novedad${pend.length > 1 ? 'es' : ''} de personal sin cargar en el SAP${mias.length ? ` (${mias.length} a tu cargo)` : ''}${atr.length ? `, ${atr.length} con más de ${NOV_DIAS_ALERTA} días` : ''}. <a href="#/novedades">Ver</a></p>`;
+}
+
+function vNovedades() {
+  if (!db.novedades) return `<div class="cabecera"><h1>Novedades de personal</h1></div>
+    <p class="alerta-txt">Esta sección todavía no está activada en la base de datos. Soporte tiene que correr el archivo <b>supabase/novedades.sql</b> en Supabase.</p>`;
+  const est = ui.novEstado || 'pendiente', q = (ui.novQ || '').trim(), f = ui.novFiltro || 'todas';
+  let lista = db.novedades.filter(n => n.estado === est);
+  if (f === 'mias') lista = lista.filter(n => n.responsable === me().id);
+  else if (f === 'sin') lista = lista.filter(n => !n.responsable);
+  else if (NOV_TIPOS[f]) lista = lista.filter(n => n.tipo === f);
+  if (q) lista = lista.filter(n => n.legajo.includes(q.replace(/\D/g, '')) || n.decreto.includes(q));
+  lista.sort((a, b) => est === 'pendiente' ? a.creadoEn.localeCompare(b.creadoEn) : (b.cargadaEn || '').localeCompare(a.cargadaEn || ''));
+  const cuenta = e => db.novedades.filter(n => n.estado === e).length;
+  return `
+    <div class="cabecera"><div><h1>Novedades de personal</h1><p class="sub">Altas, bajas y movimientos que hay que cargar en el SAP del IPS. Solo se guarda el legajo y el decreto.</p></div>
+      ${puedeCargarNov() ? '<button class="btn" data-a="nueva-nov">+ Nueva novedad</button>' : ''}</div>
+    <div class="tabs">
+      <button class="tab ${est === 'pendiente' ? 'act' : ''} ${novAtrasadas().length ? 'tab-alerta' : ''}" data-a="nov-estado" data-v="pendiente">Sin cargar en SAP <span>${cuenta('pendiente')}</span></button>
+      <button class="tab ${est === 'cargada' ? 'act' : ''}" data-a="nov-estado" data-v="cargada">Cargadas <span>${cuenta('cargada')}</span></button>
+    </div>
+    <div class="fila">
+      <select data-a="nov-filtro" aria-label="Filtrar novedades">
+        <option value="todas">Todas</option><option value="mias" ${f === 'mias' ? 'selected' : ''}>A mi cargo</option><option value="sin" ${f === 'sin' ? 'selected' : ''}>Sin responsable</option>
+        ${Object.entries(NOV_TIPOS).map(([k, v]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${v}</option>`).join('')}
+      </select>
+      <input type="search" data-a="nov-q" value="${esc(q)}" placeholder="Buscar legajo o decreto" aria-label="Buscar legajo o decreto">
+    </div>
+    ${lista.length ? `<div class="tabla-wrap"><table class="tabla">
+      <thead><tr><th>Novedad</th><th>Legajo</th><th>Decreto</th><th>Responsable</th><th>${est === 'pendiente' ? 'Recibida' : 'Cargada'}</th><th></th></tr></thead>
+      <tbody>${lista.map(filaNovedad).join('')}</tbody></table></div>`
+    : `<p class="vacio">${est === 'pendiente' ? 'No hay novedades pendientes de cargar. ¡Bien!' : 'Todavía no hay novedades cargadas.'}</p>`}`;
+}
+
+function filaNovedad(n) {
+  const dias = diasDesde(n.creadoEn), tarde = n.estado === 'pendiente' && dias > NOV_DIAS_ALERTA;
+  const acc = [];
+  if (n.estado === 'pendiente' && puedeCargarNov()) acc.push(`<button class="btn chico" data-a="nov-cargada" data-id="${n.id}">Cargada en SAP</button>`);
+  if (n.estado === 'cargada' && esDir()) acc.push(`<button class="btn-sec chico" data-a="nov-pendiente" data-id="${n.id}">Volver a pendiente</button>`);
+  if (esDir() || (n.creadoPor === me().id && n.estado === 'pendiente')) acc.push(`<button class="btn-peligro chico" data-a="nov-borrar" data-id="${n.id}" aria-label="Eliminar novedad">✕</button>`);
+  return `<tr>
+    <td><b>${esc(NOV_TIPOS[n.tipo] || n.tipo)}</b>${n.observacion ? `<br><small>${esc(n.observacion)}</small>` : ''}<br><small>${esc(NOV_ORIGEN[n.origen] || '')}${n.fecha ? ' · ' + fechaCorta(n.fecha) : ''}</small></td>
+    <td><b>${esc(n.legajo)}</b></td><td>${esc(n.decreto) || '—'}</td>
+    <td>${n.responsable ? esc(nombre(n.responsable)) : '<span class="sub">Sin asignar</span>'}</td>
+    <td class="${tarde ? 'rojo' : ''}">${n.estado === 'pendiente' ? (dias === 0 ? 'Hoy' : `Hace ${dias} día${dias > 1 ? 's' : ''}`) : `${fechaHora(n.cargadaEn)}<br><small>${esc(nombre(n.cargadaPor))}</small>`}</td>
+    <td><div class="acciones">${acc.join('')}</div></td></tr>`;
+}
+
+// Lee el texto de un decreto o de la novedad de RRHH y propone tipo, legajos y número de decreto.
+// El texto pegado no se guarda: solo se usa para completar el formulario.
+function detectarNovedad(texto) {
+  const t = norm(texto);
+  const reglas = [
+    ['baja_fallecimiento', /FALLEC/], ['baja_jubilacion', /JUBILA/], ['baja_renuncia', /RENUNCIA/], ['baja_cesantia', /CESANT/],
+    ['licencia', /LICENCIA/], ['reubicacion', /REUBIC/], ['cambio_categoria', /CATEGOR/], ['cambio_planta', /PLANTA|PERMANENTE/],
+    ['cambio_sector', /SECTOR|TRASLAD|\bPASE\b/], ['alta', /DESIGN|\bALTA\b|INGRES|NOMBRA/], ['baja_otra', /\bCESE|\bBAJA\b/],
+  ];
+  const tipo = (reglas.find(([, re]) => re.test(t)) || [''])[0];
+  const legajos = [...new Set([...t.matchAll(/LEG(?:AJO)?S?\.?\s*(?:N[°º]?\s*)?(\d{2,6})/g)].map(m => m[1]))];
+  const dto = t.match(/(?:DECRETO|DTO|DCTO)\.?\s*(?:N[°º]?\s*)?(\d{1,5}(?:\/\d{2,4})?)/);
+  return { tipo, legajos, decreto: dto ? dto[1] : '' };
+}
+
+function formNovedad() {
+  const yoRecibo = rol() === 'integrante';
+  abrirModal(`
+    <form class="form"><h2>Nueva novedad de personal</h2>
+      <label>Pegá el texto del decreto o de la novedad (opcional)
+        <textarea data-a="nov-texto" rows="3" placeholder="Ej.: DESIGNASE EN LOS CARGOS QUE EN CADA CASO SE INDICAN (LEG. 2141 - LEG. 2223) Decreto 1876/25"></textarea>
+        <small class="sub">Completa solo el tipo, los legajos y el decreto. Este texto no se guarda.</small></label>
+      <div class="dos">
+        <label>Tipo<select name="tipo" required><option value="">Elegir…</option>${Object.entries(NOV_TIPOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+        <label>Legajo(s)<input name="legajos" required placeholder="2141, 2223" inputmode="numeric"></label>
+      </div>
+      <div class="dos">
+        <label>N.º de decreto<input name="decreto" maxlength="20" placeholder="1876/25"></label>
+        <label>Fecha<input type="date" name="fecha" value="${hoy()}"></label>
+      </div>
+      <button type="button" class="mas-opciones" data-a="nov-mas">▾ Más opciones <small>origen, responsable y observación</small></button>
+      <div id="nov-mas" hidden>
+        <div class="dos">
+          <label>Llegó de<select name="origen">${Object.entries(NOV_ORIGEN).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+          <label>Responsable de cargarla<select name="responsable"><option value="">Sin asignar</option>${opcionesPersonas(yoRecibo ? me().id : '', false)}</select></label>
+        </div>
+        <label>Observación (sin nombres ni DNI)<input name="observacion" maxlength="300"></label>
+      </div>
+      <p class="sub" id="nov-detectado"></p>
+      ${botonesForm('Guardar')}
+    </form>`, d => {
+    const legajos = [...new Set(d.legajos.split(/\D+/).filter(Boolean))];
+    if (!legajos.length) { toast('Escribí al menos un legajo'); return false; }
+    const filas = legajos.map(legajo => ({
+      tipo: d.tipo, legajo, decreto: d.decreto.trim(), fecha: d.fecha || null, origen: d.origen || 'rrhh',
+      observacion: (d.observacion || '').trim(), responsable: d.responsable || null, creado_por: me().id,
+    }));
+    return guardar(sb.from('novedades').insert(filas), `${filas.length} novedad${filas.length > 1 ? 'es' : ''} guardada${filas.length > 1 ? 's' : ''}`);
+  });
 }
 
 // ---------- formularios ----------
@@ -587,6 +710,14 @@ document.addEventListener('click', async e => {
       if (!confirm('¿Eliminar esta checklist?')) return;
       await guardar(sb.from('checklists').delete().eq('id', id), 'Checklist eliminada'); return;
     case 'editar-persona': formPersona(db.users.find(u => u.id === id)); return;
+    case 'nueva-nov': formNovedad(); return;
+    case 'nov-mas': { const m = $('#nov-mas'); m.hidden = !m.hidden; b.innerHTML = m.hidden ? '▾ Más opciones <small>origen, responsable y observación</small>' : '▴ Menos opciones'; return; }
+    case 'nov-estado': ui.novEstado = b.dataset.v; render(); return;
+    case 'nov-cargada': b.disabled = true; await guardar(sb.from('novedades').update({ estado: 'cargada' }).eq('id', id), 'Marcada como cargada en el SAP'); return;
+    case 'nov-pendiente': await guardar(sb.from('novedades').update({ estado: 'pendiente' }).eq('id', id), 'Volvió a pendiente'); return;
+    case 'nov-borrar':
+      if (!confirm('¿Eliminar esta novedad?')) return;
+      await guardar(sb.from('novedades').delete().eq('id', id), 'Novedad eliminada'); return;
     default: return;
   }
 });
@@ -594,6 +725,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.a === 'filtro') { ui.filtroPersona = el.value; render(); return; }
+  if (el.dataset.a === 'nov-filtro') { ui.novFiltro = el.value; render(); return; }
+  if (el.dataset.a === 'nov-q') { ui.novQ = el.value; render(); return; }
   if (el.dataset.a === 'tipo-tarea') {
     const c = $('#con-pasos');
     if (c) c.hidden = !PLANTILLA_DE_TIPO[el.value];
@@ -636,4 +769,15 @@ sb.auth.onAuthStateChange((evento, s) => {
   if (evento === 'SIGNED_IN' && sesion?.user?.id === s?.user?.id) { sesion = s; return; }  // renovación de sesión
   if (evento === 'TOKEN_REFRESHED' || evento === 'USER_UPDATED') { sesion = s; return; }
   setTimeout(() => alCambiarSesion(s), 0);
+});
+
+// Al pegar el texto de un decreto en "Nueva novedad", completa tipo, legajos y decreto.
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset?.a !== 'nov-texto') return;
+  const f = el.form, d = detectarNovedad(el.value), avisos = [];
+  if (d.tipo) { f.tipo.value = d.tipo; avisos.push(NOV_TIPOS[d.tipo]); }
+  if (d.legajos.length) { f.legajos.value = d.legajos.join(', '); avisos.push(`${d.legajos.length} legajo${d.legajos.length > 1 ? 's' : ''}`); }
+  if (d.decreto) { f.decreto.value = d.decreto; avisos.push(`decreto ${d.decreto}`); }
+  $('#nov-detectado').textContent = avisos.length ? `Completado automáticamente: ${avisos.join(' · ')}. Revisalo antes de guardar.` : '';
 });
