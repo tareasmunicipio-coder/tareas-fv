@@ -233,3 +233,7 @@ a.tab { text-decoration: none; }
   .nav .nav-sub a { font-size: .86rem; padding: 7px 10px; }
   .nav .nav-sub a .ico { font-size: .95rem; width: 16px; text-align: center; }
 }
+.login-card > .btn-sec[data-a="instalar"] { margin-top: 10px; width: 100%; }
+@media (max-width: 560px) { .top .btn-sec[data-a="instalar"] { padding: 4px 8px; } }
+@media (max-width: 560px) { .top { padding: 10px 10px; } .yo { gap: 6px; } .marca { font-size: 1rem; } }
+@media (max-width: 560px) { .yo .avatar { display: none; } }

@@ -167,7 +167,8 @@ function render() {
       <div class="yo">
         <span class="avatar">${iniciales(me().nombre)}</span>
         <span class="yo-txt">${esc(me().nombre)}<small>${esc(me().cargo || ROLES[me().rol])}</small></span>
-        <button class="btn-sec chico" data-a="clave">Contraseña</button>
+        ${botonInstalar('chico')}
+        <button class="btn-sec chico" data-a="clave"><span class="t-largo">Contraseña</span><span class="t-corto">Clave</span></button>
         <button class="btn-sec chico" data-a="salir">Salir</button>
       </div>
     </header>
@@ -196,6 +197,7 @@ function vLogin() {
       <button class="btn" type="submit">Ingresar</button>
     </form>
     <p class="sub">¿Te olvidaste la contraseña? Pedile a la persona de soporte que te la reinicie.</p>
+    ${botonInstalar('')}
   </div></div>`;
 }
 
@@ -667,6 +669,7 @@ document.addEventListener('click', async e => {
   const tarea = () => db.tareas.find(t => t.id === id);
   switch (a) {
     case 'salir': await sb.auth.signOut(); return;
+    case 'instalar': instalarApp(); return;
     case 'clave':
       abrirModal(`
         <form class="form"><h2>Cambiar contraseña</h2>
@@ -793,3 +796,39 @@ document.addEventListener('input', e => {
   if (d.decreto) { f.decreto.value = d.decreto; avisos.push(`decreto ${d.decreto}`); }
   $('#nov-detectado').textContent = avisos.length ? `Completado automáticamente: ${avisos.join(' · ')}. Revisalo antes de guardar.` : '';
 });
+
+// ---------- instalar como app (acceso directo en el celular o la computadora) ----------
+let pedidoInstalar = null;   // lo da Chrome/Edge/Android cuando la web se puede instalar
+const yaInstalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function botonInstalar(tam) {
+  if (yaInstalada() || (!pedidoInstalar && !esIOS())) return '';
+  return `<button class="btn-sec ${tam}" data-a="instalar">${tam ? '<span class="t-largo">Instalar app</span><span class="t-corto">Instalar</span>' : 'Instalar app'}</button>`;
+}
+async function instalarApp() {
+  if (pedidoInstalar) {
+    pedidoInstalar.prompt();
+    const { outcome } = await pedidoInstalar.userChoice;
+    pedidoInstalar = null;
+    if (outcome === 'accepted') toast('Listo: Tareas FV quedó instalada');
+    render();
+    return;
+  }
+  // iPhone / iPad: Safari no tiene botón automático, se hace desde Compartir.
+  const d = $('#modal');
+  d.innerHTML = `<div class="form"><h2>Agregar a la pantalla de inicio</h2>
+    <ol class="pasos">
+      <li>Abrí esta página en <b>Safari</b>.</li>
+      <li>Tocá el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li>
+      <li>Elegí <b>Agregar a pantalla de inicio</b> y tocá <b>Agregar</b>.</li>
+    </ol>
+    <p class="sub">Queda el ícono de Tareas FV en el celular y se abre como una app.</p>
+    <div class="acciones fin"><button class="btn" data-a="cerrar">Entendido</button></div></div>`;
+  d.showModal();
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedidoInstalar = e; render(); });
+window.addEventListener('appinstalled', () => { pedidoInstalar = null; render(); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
