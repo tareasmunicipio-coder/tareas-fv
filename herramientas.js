@@ -9,7 +9,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 
 const herr = {
   tab: 'calculadora',
-  calc: { nombre: '', legajo: '', nac: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] },
+  calc: { nombre: '', legajo: '', nac: '', ingreso: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] },
   dec: { archivos: [], filas: [], q: '', sel: new Set() },
   cert: nuevaCert(),
   pad: { archivo: '', columnas: [], filas: [], q: '', filtro: 'todos' },
@@ -105,13 +105,34 @@ function edad(nac, cese) {
   if (meses < 0) { anios -= 1; meses += 12; }
   return anios < 0 ? null : { anios, meses, dias };
 }
+// Suma años a una fecha y devuelve el último día de ese mes (como en los padrones: "JUB. ORD. al 31/10/2027").
+function finDeMesAlCumplir(base, anios) {
+  const f = aFechaLocal(base);
+  if (!f) return null;
+  const y = f.y + anios, m = f.m;
+  return `${y}-${z(m)}-${z(diasDelMes(y, m))}`;
+}
+const masTarde = (a, b) => (!a ? b : !b ? a : a > b ? a : b);
+// Estimación con el régimen general del Decreto-Ley 9650/80:
+// ordinaria = 60 años de edad y 35 de servicio; edad avanzada = 65 años y 10 de aportes al IPS.
+// Cuenta el servicio desde el ingreso al municipio, sin cortes. No contempla regímenes especiales.
+function estimarJubilacion(nac, ingreso) {
+  if (!aFechaLocal(nac)) return null;
+  const e60 = finDeMesAlCumplir(nac, 60), e65 = finDeMesAlCumplir(nac, 65);
+  const s35 = finDeMesAlCumplir(ingreso, 35), s10 = finDeMesAlCumplir(ingreso, 10);
+  const ordinaria = ingreso ? masTarde(e60, s35) : null;
+  const edadAvanzada = ingreso ? masTarde(e65, s10) : null;
+  const primera = ordinaria && edadAvanzada ? (ordinaria <= edadAvanzada ? 'ordinaria' : 'edad') : null;
+  return { e60, e65, s35, ordinaria, edadAvanzada, primera };
+}
+
 function calcular() {
   const c = herr.calc;
   const filas = c.periodos.map(p => tramo(p.desde, p.hasta));
   const validos = (sim) => c.periodos.map((p, i) => ({ p, t: filas[i] })).filter(x => x.p.sim === sim && x.t && !x.t.error).map(x => x.t);
   const total = sumar(validos(false)), simult = sumar(validos(true));
   const neto = enDias(total) - enDias(simult);
-  return { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese) };
+  return { filas, total, simult, deducido: neto >= 0 ? deDias(neto) : null, edad: edad(c.nac, c.cese), antig: edad(c.ingreso, c.cese), est: estimarJubilacion(c.nac, c.ingreso) };
 }
 
 function vCalculadora() {
@@ -133,8 +154,9 @@ function vCalculadora() {
       <label>Apellido y nombre<input data-h="calc" data-k="nombre" value="${esc(c.nombre)}"></label>
       <label>Legajo<input data-h="calc" data-k="legajo" value="${esc(c.legajo)}"></label>
     </div>
-    <div class="dos">
+    <div class="tres">
       <label>Fecha de nacimiento<input type="date" data-h="calc" data-k="nac" value="${c.nac}"></label>
+      <label>Fecha de ingreso al municipio<input type="date" data-h="calc" data-k="ingreso" value="${c.ingreso}"></label>
       <label>Fecha de cese jubilatorio<input type="date" data-h="calc" data-k="cese" value="${c.cese}"></label>
     </div>
     <div class="dos">
@@ -154,7 +176,21 @@ function resultadoCalc(r) {
     <div><span>Total periodos de servicio</span><b>${ymdTexto(r.total)}</b></div>
     <div><span>Total simultáneos</span><b>${ymdTexto(r.simult)}</b></div>
     <div class="grande"><span>Total deducidos simultáneos</span><b>${r.deducido ? ymdTexto(r.deducido) : '<span class="rojo">Los simultáneos superan al total</span>'}</b></div>
-    <div><span>Edad al cese</span><b>${r.edad ? ymdTexto(r.edad) : '—'}</b></div>`;
+    <div><span>Edad al cese</span><b>${r.edad ? ymdTexto(r.edad) : '—'}</b></div>
+    <div><span>Antigüedad en el municipio al cese</span><b>${r.antig ? ymdTexto(r.antig) : '—'}</b></div>
+    ${bloqueEstimacion(r.est)}`;
+}
+function bloqueEstimacion(e) {
+  if (!e) return '<p class="sub">Cargá la fecha de nacimiento y la de ingreso para ver la fecha estimada de jubilación.</p>';
+  const fila = (t, f, marca) => `<div class="${marca ? 'grande' : ''}"><span>${t}</span><b>${f ? fechaTexto(f) : '—'}</b></div>`;
+  return `
+    <div class="estimacion">
+      <h3>Fecha estimada de jubilación (régimen general)</h3>
+      ${fila('Cumple 60 años', e.e60)}${fila('Cumple 65 años', e.e65)}${fila('Cumple 35 años de servicio en el municipio', e.s35)}
+      ${fila('Jubilación ordinaria (60 años y 35 de servicio)', e.ordinaria, e.primera === 'ordinaria')}
+      ${fila('Jubilación por edad avanzada (65 años y 10 de aportes)', e.edadAvanzada, e.primera === 'edad')}
+      <p class="sub">Es una estimación: cuenta el servicio desde el ingreso al municipio sin cortes. No incluye servicios en otras cajas ni regímenes especiales (salud, docentes, tareas insalubres), que pueden adelantar la fecha. Confirmar siempre con el legajo.</p>
+    </div>`;
 }
 function refrescarCalc() {
   const r = calcular();
@@ -170,12 +206,14 @@ function imprimirCalc() {
   abrirImpresion('Cálculo de periodos jubilatorios', `
     <h1>Cálculo de periodos jubilatorios</h1>
     <p><b>Apellido y nombre:</b> ${esc(c.nombre)} &nbsp; <b>Legajo:</b> ${esc(c.legajo)}</p>
-    <p><b>Fecha de nacimiento:</b> ${fechaTexto(c.nac)} &nbsp; <b>Fecha de cese:</b> ${fechaTexto(c.cese)} &nbsp; <b>Edad al cese:</b> ${r.edad ? ymdTexto(r.edad) : '—'}</p>
+    <p><b>Fecha de nacimiento:</b> ${fechaTexto(c.nac)} &nbsp; <b>Fecha de ingreso al municipio:</b> ${fechaTexto(c.ingreso)} &nbsp; <b>Fecha de cese:</b> ${fechaTexto(c.cese)}</p>
+    <p><b>Edad al cese:</b> ${r.edad ? ymdTexto(r.edad) : '—'} &nbsp; <b>Antigüedad en el municipio al cese:</b> ${r.antig ? ymdTexto(r.antig) : '—'}</p>
     <p><b>Tipo de jubilación:</b> ${esc(c.tipo)} &nbsp; <b>Mejor cargo:</b> ${esc(c.mejorCargo)}</p>
     <table><thead><tr><th>Desde</th><th>Hasta</th><th>Repartición</th><th>Calidad</th><th>Caja</th><th>Simult.</th><th>Años</th><th>Meses</th><th>Días</th></tr></thead><tbody>${filas}</tbody></table>
     <p><b>Total periodos de servicio:</b> ${ymdTexto(r.total)}</p>
     <p><b>Total simultáneos:</b> ${ymdTexto(r.simult)}</p>
-    <p><b>Total deducidos simultáneos:</b> ${r.deducido ? ymdTexto(r.deducido) : '—'}</p>`);
+    <p><b>Total deducidos simultáneos:</b> ${r.deducido ? ymdTexto(r.deducido) : '—'}</p>
+    ${r.est && r.est.ordinaria ? `<p><b>Estimación (régimen general):</b> jubilación ordinaria al ${fechaTexto(r.est.ordinaria)}; edad avanzada al ${fechaTexto(r.est.edadAvanzada)}.</p>` : ''}`);
 }
 function abrirImpresion(titulo, cuerpo) {
   const w = window.open('', '_blank');
@@ -485,7 +523,7 @@ document.addEventListener('click', async e => {
     case 'calc-agregar': herr.calc.periodos.push(nuevoPeriodo()); break;
     case 'calc-agregar-sim': herr.calc.periodos.push(nuevoPeriodo(true)); break;
     case 'calc-quitar': herr.calc.periodos.splice(i, 1); if (!herr.calc.periodos.length) herr.calc.periodos.push(nuevoPeriodo()); break;
-    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = { nombre: '', legajo: '', nac: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] }; break;
+    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = { nombre: '', legajo: '', nac: '', ingreso: '', cese: '', tipo: '', mejorCargo: '', periodos: [nuevoPeriodo(), nuevoPeriodo(), nuevoPeriodo()] }; break;
     case 'calc-imprimir': imprimirCalc(); return;
     case 'dec-buscar': { const el = $('[data-h="dec-q"]'); herr.dec.q = el ? el.value : ''; break; }
     case 'dec-limpiar': herr.dec = { archivos: [], filas: [], q: '', sel: new Set() }; break;
