@@ -120,7 +120,7 @@ function render() {
   app.className = 'shell';
   app.innerHTML = `
     <header class="top">
-      <div class="marca">Tareas <b>FV</b><span class="demo">Versión de prueba</span></div>
+      <div class="marca"><img src="icons/icon-192.png" alt="" class="marca-logo">Tareas <b>FV</b><span class="demo">Versión de prueba</span></div>
       <div class="yo">
         <span class="avatar">${iniciales(me().nombre)}</span>
         <span class="yo-txt">${esc(me().nombre)}<small>${esDir() ? 'Directora General' : esc(me().area)}</small></span>
@@ -136,6 +136,7 @@ function render() {
 function vLogin() {
   return `
   <div class="login"><div class="login-card">
+    <img src="icons/logo-transparente.png" alt="" class="login-logo">
     <h1>Tareas <b>FV</b></h1>
     <p class="sub">Organización y seguimiento de tareas del equipo</p>
     <div class="aviso-demo">Versión de prueba: elegí con qué usuario entrar para ver cómo lo ve cada uno.</div>

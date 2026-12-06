@@ -49,6 +49,7 @@ button { font: inherit; cursor: pointer; }
 .login { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: linear-gradient(160deg, var(--azul) 0%, var(--azul-2) 100%); }
 .login-card { background: #fff; border-radius: 16px; padding: 28px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,.2); text-align: center; }
 .login-card h1 { font-size: 1.8rem; color: var(--azul); }
+.login-logo { display: block; width: 84px; height: auto; margin: 0 auto 10px; }
 .aviso-demo { background: var(--amarillo-claro); color: #7a5410; border-radius: 8px; padding: 10px; font-size: .85rem; margin: 18px 0; }
 .user-btn { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
 .user-btn:hover { border-color: var(--azul-2); background: var(--azul-claro); }
@@ -58,6 +59,7 @@ button { font: inherit; cursor: pointer; }
 .shell { min-height: 100vh; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px; background: var(--azul); color: #fff; }
 .marca { font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
+.marca-logo { width: 32px; height: 32px; border-radius: 8px; background: #fff; flex-shrink: 0; }
 .demo { font-size: .7rem; background: rgba(255,255,255,.18); padding: 2px 8px; border-radius: 99px; }
 .yo { display: flex; align-items: center; gap: 10px; }
 .yo .avatar { background: rgba(255,255,255,.2); color: #fff; }
