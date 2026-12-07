@@ -3,9 +3,10 @@
    Siempre busca la versión nueva en internet primero; la copia guardada solo se usa
    si no hay conexión, para mostrar la pantalla en vez de un error.
    No guarda datos: lo que viene de Supabase (tareas, usuarios) nunca pasa por acá. */
-const CACHE = 'tareasfv-v1';
+const CACHE = 'tareasfv-v2';
 const BASE = ['./', 'index.html', 'styles.css', 'config.js', 'app.js', 'herramientas.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-transparente.png', 'icons/favicon.ico'];
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-transparente.png', 'icons/favicon.ico', 'personal.js',
+  'icons/membrete-municipio.jpg', 'icons/membrete-franja.jpg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));
