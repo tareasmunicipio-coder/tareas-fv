@@ -185,7 +185,7 @@ function render() {
     <nav class="nav">${links.map(([id, t, i, corto]) => {
       const sm = SUBMENUS[id];
       const extra = MOVIL_PRINCIPALES.includes(id) ? '' : ' extra-movil';
-      const a = `<a href="#/${sm ? `${id}/${sm.actual()}` : id}" class="${r === id ? 'act' : ''}${extra}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}</a>`;
+      const a = `<a href="#/${sm ? `${id}/${sm.actual()}` : id}" class="${r === id ? 'act' : ''}${extra}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}${id === 'personal' && urgentesJub().length ? `<b class="badge" title="Jubilaciones en el próximo mes">${urgentesJub().length}</b>` : ''}</a>`;
       if (!sm) return a;
       // Las secciones con submenú lo despliegan debajo (en la computadora; en el celular van arriba de la página).
       const abierto = r === id ? ui.abiertos[id] !== false : !!ui.abiertos[id];
@@ -277,6 +277,7 @@ function vInicio() {
     <div class="cards">${cards.map(([tab, t, n, c]) => `
       <button class="card-num ${c}" data-a="ir-tab" data-tab="${tab}"><span class="num">${n}</span><span>${t}</span></button>`).join('')}
     </div>
+    ${alertaJubilaciones()}
     ${usaHerramientas() ? avisoRespaldo() : ''}
     ${resumenNovedades()}
     ${sinLeer.length ? `<section class="bloque"><h2>Avisos sin leer</h2>${sinLeer.map(tarjetaNota).join('')}</section>` : ''}

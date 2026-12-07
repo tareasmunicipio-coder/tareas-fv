@@ -273,3 +273,22 @@ input.en-linea { padding: 5px 8px; font-size: .82rem; min-width: 170px; }
   .buscador-global.solo-movil input { border: 1px solid var(--borde); }
 }
 @media (min-width: 900px) { .buscador-global.solo-movil { display: none; } }
+
+/* ---- próximos a jubilarse por plazo ---- */
+.proximos { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.proximo { background: #fff; border: 1px solid var(--borde); border-left: 6px solid var(--plazo, #8a95a3); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.proximo-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.proximo-top a { color: var(--texto); text-decoration: none; }
+.proximo .cuando { font-weight: 700; color: var(--plazo); font-size: .85rem; }
+.proximo .meta { font-size: .8rem; }
+.proximo input.en-linea { width: 100%; }
+.plazo-ya { --plazo: #8b1a1a; } .plazo-15 { --plazo: #c62828; } .plazo-30 { --plazo: #d9600f; }
+.plazo-60 { --plazo: #a77600; } .plazo-180 { --plazo: #1f5fa8; } .plazo-365 { --plazo: #5f6b78; }
+h2.plazo-ya-txt, h2.plazo-15-txt, h2.plazo-30-txt, h2.plazo-60-txt, h2.plazo-180-txt, h2.plazo-365-txt { border-left: 5px solid var(--plazo); padding-left: 8px; }
+h2.plazo-ya-txt { --plazo: #8b1a1a; } h2.plazo-15-txt { --plazo: #c62828; } h2.plazo-30-txt { --plazo: #d9600f; }
+h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.plazo-365-txt { --plazo: #5f6b78; }
+.chip-btn.plazo-ya, .chip-btn.plazo-15, .chip-btn.plazo-30, .chip-btn.plazo-60, .chip-btn.plazo-180, .chip-btn.plazo-365 { border-color: var(--plazo); color: var(--plazo); }
+.chip-btn.act[class*="plazo-"] { background: var(--plazo); color: #fff; }
+.chip.est-citado, .chip.est-completo { background: #e3f2e7; color: #1e6b34; }
+.chip.est-telex, .chip.est-falta { background: #fff1dc; color: #8a5300; }
+.chip.est-novino, .chip.falta { background: #fde4e4; color: #a12020; }

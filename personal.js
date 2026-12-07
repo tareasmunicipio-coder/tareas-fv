@@ -313,7 +313,87 @@ function formDecreto(legajo) {
 }
 
 // ---------- próximos a jubilarse (reemplaza los padrones "AÑO 61", "AÑO 67"…) ----------
+// Para cada agente activo calcula cuándo se jubila: si el padrón trae la fecha ("JUB. ORD. al 31/10/2027")
+// usa esa; si no, la estima con nacimiento e ingreso. Después los agrupa por cuánto falta.
+const PLAZOS = [
+  ['ya', 'Ya reúne los requisitos', -Infinity, -1, 'plazo-ya'],
+  ['15', 'En 15 días o menos', 0, 15, 'plazo-15'],
+  ['30', 'Dentro de 1 mes', 16, 31, 'plazo-30'],
+  ['60', 'Dentro de 2 meses', 32, 62, 'plazo-60'],
+  ['180', 'Dentro de 6 meses', 63, 183, 'plazo-180'],
+  ['365', 'Dentro de 1 año', 184, 366, 'plazo-365'],
+];
+const ESTADOS_JUB = [
+  ['citado', 'Citado', t => /CITAD|CITACION/.test(t) && !/NO VINO|NO CONCURRIO/.test(t)],
+  ['completo', 'Legajo completo', t => t.includes('LEGAJO COMPLETO')],
+  ['telex', 'Debe telex', t => t.includes('TELEX')],
+  ['falta', 'Falta documentación', t => /FALTA|DEBE/.test(t) && !t.includes('TELEX')],
+  ['novino', 'No se presentó', t => /NO VINO|NO CONCURRIO|NO SE PRESENTO/.test(t)],
+];
+function fechaJubilacion(a) {
+  const t = norm(a.tipo_jubilacion);
+  const m = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (m) {
+    const iso = aISO(m[0]);
+    if (iso) return { fecha: iso, tipo: /ORD/.test(t) ? 'Ordinaria' : /E\.?\s?A\b|EDAD AV|J\.E\.A/.test(t) ? 'Edad avanzada' : 'Jubilación', fuente: 'padrón' };
+  }
+  const e = estimarJubilacion(a.fecha_nacimiento, a.fecha_ingreso);
+  if (!e || !e.primera) return null;
+  return { fecha: e.primera === 'ordinaria' ? e.ordinaria : e.edadAvanzada, tipo: e.primera === 'ordinaria' ? 'Ordinaria' : 'Edad avanzada', fuente: 'estimada' };
+}
+const diasHasta = iso => Math.round((aFecha(iso) - aFecha(hoy())) / 86400000);
+function proximos() {
+  return pers.agentes.filter(a => a.estado === 'activo').map(a => {
+    const j = fechaJubilacion(a);
+    if (!j) return null;
+    const dias = diasHasta(j.fecha), plazo = PLAZOS.find(p => dias >= p[2] && dias <= p[3]);
+    return plazo ? { a, ...j, dias, plazo } : null;
+  }).filter(Boolean).sort((x, y) => x.dias - y.dias);
+}
+const urgentesJub = () => (pers.cargado ? proximos().filter(p => p.dias <= 31) : []);
+function alertaJubilaciones() {
+  if (!usaPersonal()) return '';
+  if (!pers.cargado) { if (!pers.cargando && !pers.error) cargarPersonal(); return ''; }
+  const l = proximos(), ya = l.filter(p => p.dias < 0).length, mes = l.filter(p => p.dias >= 0 && p.dias <= 31).length;
+  const sinCitar = l.filter(p => p.dias <= 62 && !ESTADOS_JUB.slice(0, 2).some(e => e[2](norm(p.a.situacion)))).length;   // ni citado ni con legajo completo
+  if (!ya && !mes && !sinCitar) return '';
+  const partes = [];
+  if (ya) partes.push(`<b>${ya}</b> ya reúne${ya > 1 ? 'n' : ''} los requisitos`);
+  if (mes) partes.push(`<b>${mes}</b> se jubila${mes > 1 ? 'n' : ''} en el próximo mes`);
+  if (sinCitar) partes.push(`<b>${sinCitar}</b> sin citar con menos de 2 meses`);
+  return `<p class="alerta-txt">Jubilaciones: ${partes.join(' · ')}. <a href="#/personal/jubilaciones">Ver</a></p>`;
+}
+function tarjetaProximo(p) {
+  const a = p.a, t = norm(a.situacion);
+  const estados = ESTADOS_JUB.filter(e => e[2](t));
+  const falta = [];
+  if (p.dias <= 62 && !estados.some(e => e[0] === 'citado' || e[0] === 'completo')) falta.push('Citar');
+  if (estados.some(e => e[0] === 'telex')) falta.push('Pedir telex');
+  if (estados.some(e => e[0] === 'falta')) falta.push('Completar documentación');
+  const cuando = p.dias < 0 ? `cumplió hace ${-p.dias} día${p.dias === -1 ? '' : 's'}` : p.dias === 0 ? 'hoy' : `faltan ${p.dias} día${p.dias === 1 ? '' : 's'}`;
+  return `<article class="proximo ${p.plazo[4]}">
+    <div class="proximo-top"><a href="#/personal/agente/${a.legajo}"><b>${esc(a.apellido_nombre)}</b></a><span class="cuando">${fechaTexto(p.fecha)} · ${cuando}</span></div>
+    <div class="meta"><span>Legajo ${a.legajo}</span>${a.sector ? `<span>${esc(a.sector)}</span>` : ''}<span>${p.tipo}${p.fuente === 'estimada' ? ' <small class="auto">(estimada)</small>' : ''}</span></div>
+    <div class="chips">${estados.map(e => `<span class="chip est-${e[0]}">${e[1]}</span>`).join('')}${falta.map(f => `<span class="chip falta">Falta: ${f}</span>`).join('')}${!estados.length && !falta.length ? '<span class="chip">Sin novedades</span>' : ''}</div>
+    <input class="en-linea" data-a="situacion" data-id="${a.legajo}" value="${esc(a.situacion)}" aria-label="Situación de ${esc(a.apellido_nombre)}" placeholder="Situación: citado el…, legajo completo, debe telex…">
+  </article>`;
+}
 function vJubilaciones() {
+  const modo = pers.jubModo || 'fecha';
+  const tabs = `<div class="tabs"><button class="tab ${modo === 'fecha' ? 'act' : ''}" data-a="jub-modo" data-v="fecha">Por fecha de jubilación</button><button class="tab ${modo === 'anio' ? 'act' : ''}" data-a="jub-modo" data-v="anio">Por año de nacimiento</button></div>`;
+  if (modo === 'fecha') {
+    const l = proximos();
+    const f = pers.plazoFiltro || 'todos';
+    const grupos = PLAZOS.map(p => [p, l.filter(x => x.plazo[0] === p[0])]).filter(([, xs]) => xs.length);
+    return `${encabezadoPers('Próximos a jubilarse')}${tabs}
+      <p class="sub">Se arma solo con las fichas: usa la fecha del padrón si está, y si no la estima con nacimiento e ingreso. Muestra el próximo año. La situación se escribe en cada tarjeta y queda guardada.</p>
+      ${l.length ? `<div class="chips">
+        <button class="chip-btn ${f === 'todos' ? 'act' : ''}" data-a="plazo-filtro" data-v="todos">Todos <span>${l.length}</span></button>
+        ${grupos.map(([p, xs]) => `<button class="chip-btn ${p[4]} ${f === p[0] ? 'act' : ''}" data-a="plazo-filtro" data-v="${p[0]}">${p[1]} <span>${xs.length}</span></button>`).join('')}
+      </div>
+      ${grupos.filter(([p]) => f === 'todos' || f === p[0]).map(([p, xs]) => `<section class="bloque"><h2 class="${p[4]}-txt">${p[1]} (${xs.length})</h2><div class="proximos">${xs.map(tarjetaProximo).join('')}</div></section>`).join('')}`
+      : '<p class="vacio">No hay agentes activos que se jubilen en el próximo año (o falta cargar nacimiento e ingreso en las fichas).</p>'}`;
+  }
   const activos = pers.agentes.filter(a => a.estado === 'activo' && a.fecha_nacimiento);
   const anios = [...new Set(activos.map(a => Number(a.fecha_nacimiento.slice(0, 4))))].sort();
   const sugerido = new Date().getFullYear() - 60;
@@ -321,8 +401,8 @@ function vJubilaciones() {
   const delAnio = activos.filter(a => Number(a.fecha_nacimiento.slice(0, 4)) === anio);
   const g = GRUPOS_PADRON.find(x => x[0] === pers.filtroSit);
   const lista = delAnio.filter(a => !g || g[2](norm(a.situacion))).sort((a, b) => a.apellido_nombre.localeCompare(b.apellido_nombre));
-  return `${encabezadoPers('Próximos a jubilarse')}
-    <p class="sub">Reemplaza los padrones por año: sale solo de las fichas, según la fecha de nacimiento. La situación se escribe acá mismo y queda guardada en la ficha.</p>
+  return `${encabezadoPers('Próximos a jubilarse')}${tabs}
+    <p class="sub">Como los padrones por año, pero armado solo con las fichas.</p>
     ${anios.length ? `<div class="fila"><label>Nacidos en el año <select data-a="anio-nac">${anios.map(y => `<option ${y === anio ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <span class="sub">Cumplen 60 en ${anio + 60} y 65 en ${anio + 65}.</span></div>
     <div class="chips">
@@ -330,12 +410,11 @@ function vJubilaciones() {
       ${GRUPOS_PADRON.map(([k, t, fn]) => `<button class="chip-btn ${pers.filtroSit === k ? 'act' : ''}" data-a="filtro-sit" data-v="${k}">${t} <span>${delAnio.filter(a => fn(norm(a.situacion))).length}</span></button>`).join('')}
     </div>
     <div class="tabla-wrap"><table class="tabla chica">
-      <thead><tr><th>Legajo</th><th>Apellido y nombre</th><th>Nacimiento</th><th>Ingreso</th><th>Sector</th><th>Jubilación estimada</th><th>Situación</th></tr></thead>
+      <thead><tr><th>Legajo</th><th>Apellido y nombre</th><th>Nacimiento</th><th>Ingreso</th><th>Sector</th><th>Jubilación</th><th>Situación</th></tr></thead>
       <tbody>${lista.map(a => {
-        const e = estimarJubilacion(a.fecha_nacimiento, a.fecha_ingreso);
-        const est = e?.primera ? `${e.primera === 'ordinaria' ? 'Ord.' : 'E. av.'} ${fechaTexto(e.primera === 'ordinaria' ? e.ordinaria : e.edadAvanzada)}` : '—';
+        const j = fechaJubilacion(a);
         return `<tr><td><a href="#/personal/agente/${a.legajo}">${a.legajo}</a></td><td>${esc(a.apellido_nombre)}</td><td>${fechaTexto(a.fecha_nacimiento)}</td>
-          <td>${a.fecha_ingreso ? fechaTexto(a.fecha_ingreso) : '—'}</td><td>${esc(a.sector)}</td><td>${esc(a.tipo_jubilacion) || est}</td>
+          <td>${a.fecha_ingreso ? fechaTexto(a.fecha_ingreso) : '—'}</td><td>${esc(a.sector)}</td><td>${j ? `${j.tipo} ${fechaTexto(j.fecha)}${j.fuente === 'estimada' ? ' <small class="auto">(est.)</small>' : ''}` : '—'}</td>
           <td><input class="en-linea" data-a="situacion" data-id="${a.legajo}" value="${esc(a.situacion)}" aria-label="Situación de ${esc(a.apellido_nombre)}" placeholder="Escribí y salí del campo"></td></tr>`;
       }).join('')}</tbody></table></div>` : '<p class="vacio">No hay agentes activos con fecha de nacimiento cargada.</p>'}`;
 }
@@ -514,6 +593,8 @@ document.addEventListener('click', async e => {
       await guardarPers(sb.from('decretos').delete().eq('id', id), 'Decreto eliminado'); return;
     case 'ver-decreto': pers.decQ = b.dataset.q; return;   // el link lleva a Decretos ya filtrado
     case 'filtro-sit': pers.filtroSit = b.dataset.v; render(); return;
+    case 'jub-modo': pers.jubModo = b.dataset.v; render(); return;
+    case 'plazo-filtro': pers.plazoFiltro = b.dataset.v; render(); return;
     case 'importar-ok': await ejecutarImportacion(b); return;
     case 'importar-cancelar': pers.importar = null; render(); return;
     case 'ficha-calcular': calcularDesdeFicha(id); return;
@@ -538,6 +619,7 @@ document.addEventListener('change', async e => {
     const { error } = await sb.from('agentes').update({ situacion: el.value.trim() }).eq('legajo', ag.legajo);
     if (error) { toast(traducirError(error)); el.value = ag.situacion; return; }
     ag.situacion = el.value.trim(); toast(`Situación de ${ag.apellido_nombre.split(',')[0]} guardada`);
+    if ((pers.jubModo || 'fecha') === 'fecha' && ruta().startsWith('personal/jubilaciones')) render();
   } else if (a === 'importar-archivos') {
     if (!el.files.length) return;
     toast('Leyendo los Excel…');
