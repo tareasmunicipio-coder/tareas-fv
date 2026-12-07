@@ -732,12 +732,13 @@ const DOC_CSS = `
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Arial, "Liberation Sans", Helvetica, sans-serif; font-size: 11pt; color: #000; line-height: 1.5; }
-  .hoja { width: 210mm; height: 297mm; overflow: hidden; padding: 15mm 22mm 12mm 25mm; display: flex; flex-direction: column; page-break-after: always; }
+  .hoja { width: 210mm; height: 297mm; overflow: hidden; position: relative; padding: 13mm 22mm 12mm 25mm; display: flex; flex-direction: column; page-break-after: always; }
   .hoja:last-child { page-break-after: auto; }
-  .membrete { text-align: center; padding-bottom: 6px; border-bottom: 1px solid #000; }
-  .membrete .muni { font-weight: bold; font-size: 12pt; }
-  .membrete .dir { font-size: 11pt; }
-  .membrete .of { font-size: 8.5pt; margin-top: 2px; }
+  .franja { position: absolute; top: 0; left: 0; width: 210mm; height: 8.6mm; display: block; }
+  .membrete { text-align: center; padding-bottom: 5px; border-bottom: 1px solid #000; }
+  .membrete .logos { display: block; width: 178mm; margin: 0 auto 0 -7mm; }
+  .membrete .dir { font-size: 11pt; font-weight: bold; margin-top: 2px; }
+  .membrete .of { font-size: 8.5pt; margin-top: 1px; }
   .lugar-fecha { text-align: right; margin: 22px 0 18px; }
   .ref { margin: 0 0 16px; }
   .destinatario { margin-bottom: 16px; }
@@ -758,8 +759,13 @@ const DOC_CSS = `
   table.entrega td { height: 13mm; vertical-align: middle; }
   .pie-firmas { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20mm; padding-top: 30mm; font-size: 10pt; text-align: center; }
   .pie-firmas div { border-top: 1px solid #000; padding-top: 3px; }`;
+// Membrete oficial: el mismo de la plantilla de certificación de servicios de la oficina
+// (franja superior, escudo a la izquierda y logo de la Municipalidad a la derecha).
 function membrete() {
-  return `<div class="membrete"><div class="muni">MUNICIPALIDAD DE FLORENCIO VARELA</div><div class="dir">${OFICINA.dependencia}</div>
+  const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+  return `<img class="franja" src="${base}icons/membrete-franja.jpg" alt="">
+    <div class="membrete"><img class="logos" src="${base}icons/membrete-municipio.jpg" alt="Municipalidad de Florencio Varela">
+    <div class="dir">${OFICINA.dependencia}</div>
     <div class="of">${OFICINA.lugar} – Tel. ${OFICINA.telefono} – Atención ${OFICINA.horario}</div></div>`;
 }
 function cartaCitacion(c) {
@@ -801,7 +807,7 @@ function imprimirCitaciones(citas) {
   const w = window.open('', '_blank');
   if (!w) { toast('El navegador bloqueó la ventana. Permití las ventanas emergentes para esta página.'); return; }
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Citaciones ${fechaTexto(citas[0].fecha)}</title>
-    <style>${DOC_CSS}</style></head><body>${paginas}<script>setTimeout(() => window.print(), 300)<\/script></body></html>`);
+    <style>${DOC_CSS}</style></head><body>${paginas}<script>window.onload = () => setTimeout(() => window.print(), 200)<\/script></body></html>`);
   w.document.close();
 }
 
