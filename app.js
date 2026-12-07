@@ -45,7 +45,14 @@ const NOV_DIAS_ALERTA = 7;   // pendientes de cargar en el SAP con más días qu
 let sesion = null;       // sesión de Supabase
 let db = vacio();        // datos visibles para esta persona
 let cargando = true;
-const ui = { tab: 'hoy', filtroPersona: 'todas', error: '' };
+const ui = { tab: 'hoy', filtroPersona: 'todas', error: '', abiertos: {} };
+// Secciones del menú con opciones que se despliegan debajo.
+// En el celular, el menú de abajo muestra estas secciones y el resto va en "Más".
+const MOVIL_PRINCIPALES = ['inicio', 'personal', 'tareas', 'novedades'];
+const SUBMENUS = {
+  personal: { get tabs() { return PERS_TABS; }, actual: () => pers.tab },
+  herramientas: { get tabs() { return HERR_TABS; }, actual: () => herr.tab },
+};
 
 function vacio() { return { users: [], tareas: [], notas: [], checklists: [], novedades: [] }; }
 
@@ -59,7 +66,7 @@ const nombre = id => id === 'todos' ? 'Todo el equipo' : (db.users.find(u => u.i
 const activos = () => db.users.filter(u => u.activo);
 const equipo = () => activos().filter(u => u.rol !== 'soporte');          // quienes pueden recibir tareas
 const puedeEditar = x => esDir() || x.creadoPor === me()?.id;
-const usaHerramientas = () => esDir();   // calculadora, decretos, certificación, padrones
+const usaHerramientas = () => ['direccion', 'asigna', 'integrante'].includes(rol());   // calculadora, decretos, certificación, padrones
 
 // ---------- datos (Supabase) ----------
 async function recargar() {
@@ -152,18 +159,21 @@ function render() {
   if (!sesion) { app.className = ''; app.innerHTML = vLogin(); return; }
   if (!me() || !me().activo) { app.className = ''; app.innerHTML = vSinPerfil(); return; }
   if (me().debeCambiarClave) { app.className = ''; app.innerHTML = vClaveNueva(true); return; }
-  let [r, sub] = ruta().split('/');
+  let [r, sub, arg] = ruta().split('/');
   if (r === 'herramientas' && HERR_TABS.some(([id]) => id === sub)) herr.tab = sub;
-  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, novedades: vNovedades, equipo: vEquipo, herramientas: vHerramientas };
-  if (!vistas[r] || (r === 'equipo' && !veTodo()) || (r === 'herramientas' && !usaHerramientas())) r = 'inicio';
+  if (r === 'personal') pers.tab = sub === 'agente' ? 'agentes' : (PERS_TABS.some(([id]) => id === sub) ? sub : 'agentes');
+  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, novedades: vNovedades, equipo: vEquipo, herramientas: vHerramientas, personal: () => vPersonal(sub, arg) };
+  if (!vistas[r] || (r === 'equipo' && !veTodo()) || (r === 'herramientas' && !usaHerramientas()) || (r === 'personal' && !usaPersonal())) r = 'inicio';
   const sinLeer = notasVisibles().filter(noLeida).length;
   const links = [['inicio', 'Inicio', '⌂'], ['tareas', 'Tareas', '✓'], ['novedades', 'Novedades', '⇄'], ['notas', 'Notas', '✎'], ['checklists', 'Checklists', '☰']];
+  if (usaPersonal()) links.splice(1, 0, ['personal', 'Personal', '☺']);
   if (usaHerramientas()) links.push(['herramientas', 'Herramientas', '⚒', 'Herram.']);
   if (veTodo()) links.push(['equipo', 'Equipo', '◉']);
   app.className = 'shell';
   app.innerHTML = `
     <header class="top">
       <div class="marca"><img src="icons/icon-192.png" alt="" class="marca-logo">Tareas <b>FV</b></div>
+      ${cajaBuscador()}
       <div class="yo">
         <span class="avatar">${iniciales(me().nombre)}</span>
         <span class="yo-txt">${esc(me().nombre)}<small>${esc(me().cargo || ROLES[me().rol])}</small></span>
@@ -173,14 +183,18 @@ function render() {
       </div>
     </header>
     <nav class="nav">${links.map(([id, t, i, corto]) => {
-      const a = `<a href="#/${id === 'herramientas' ? `herramientas/${herr.tab}` : id}" class="${r === id ? 'act' : ''}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}</a>`;
-      if (id !== 'herramientas') return a;
-      // Herramientas despliega sus secciones debajo (en la computadora; en el celular van arriba de la página).
-      const abierto = r === 'herramientas' ? ui.herrAbierto !== false : !!ui.herrAbierto;
-      return `<div class="nav-grupo">${a}<button class="nav-flecha" data-a="herr-toggle" aria-expanded="${abierto}" aria-label="${abierto ? 'Ocultar' : 'Mostrar'} herramientas">${abierto ? '▴' : '▾'}</button></div>
-        <div class="nav-sub" ${abierto ? '' : 'hidden'}>${HERR_TABS.map(([hid, , hi, hc]) => `<a href="#/herramientas/${hid}" class="${r === 'herramientas' && herr.tab === hid ? 'act' : ''}"><span class="ico">${hi}</span><span>${hc}</span></a>`).join('')}</div>`;
+      const sm = SUBMENUS[id];
+      const extra = MOVIL_PRINCIPALES.includes(id) ? '' : ' extra-movil';
+      const a = `<a href="#/${sm ? `${id}/${sm.actual()}` : id}" class="${r === id ? 'act' : ''}${extra}"><span class="ico">${i}</span>${corto ? `<span class="t-largo">${t}</span><span class="t-corto">${corto}</span>` : `<span>${t}</span>`}${id === 'notas' && sinLeer ? `<b class="badge">${sinLeer}</b>` : ''}${id === 'novedades' && novAtrasadas().length ? `<b class="badge">${novAtrasadas().length}</b>` : ''}</a>`;
+      if (!sm) return a;
+      // Las secciones con submenú lo despliegan debajo (en la computadora; en el celular van arriba de la página).
+      const abierto = r === id ? ui.abiertos[id] !== false : !!ui.abiertos[id];
+      return `<div class="nav-grupo">${a}<button class="nav-flecha" data-a="sub-toggle" data-id="${id}" aria-expanded="${abierto}" aria-label="${abierto ? 'Ocultar' : 'Mostrar'} opciones de ${t}">${abierto ? '▴' : '▾'}</button></div>
+        <div class="nav-sub" ${abierto ? '' : 'hidden'}>${sm.tabs.map(([hid, , hi, hc]) => `<a href="#/${id}/${hid}" class="${r === id && sm.actual() === hid ? 'act' : ''}"><span class="ico">${hi}</span><span>${hc}</span></a>`).join('')}</div>`;
     }).join('')}
+      ${links.some(([id]) => !MOVIL_PRINCIPALES.includes(id)) ? `<button class="nav-mas ${links.some(([id]) => id === r && !MOVIL_PRINCIPALES.includes(id)) ? 'act' : ''}" data-a="mas-movil" aria-expanded="${!!ui.masMovil}"><span class="ico">⋯</span><span>Más</span></button>` : ''}
     </nav>
+    ${ui.masMovil ? `<div class="hoja-movil" role="menu">${links.filter(([id]) => !MOVIL_PRINCIPALES.includes(id)).map(([id, t, i]) => `<a href="#/${SUBMENUS[id] ? `${id}/${SUBMENUS[id].actual()}` : id}" data-a="cerrar-mas"><span class="ico">${i}</span>${t}</a>`).join('')}</div>` : ''}
     <main class="main">${vistas[r]()}</main>`;
 }
 
@@ -257,6 +271,7 @@ function vInicio() {
     </section>`;
   }
   return `
+    ${cajaBuscador('solo-movil')}
     <div class="cabecera"><div><h1>${saludo()}, ${esc(me().nombre.split(' ')[0])}</h1><p class="sub cap">${fechaLarga(new Date())}</p></div>
       ${puedeAsignar() ? '<button class="btn" data-a="nueva-tarea">+ Nueva tarea</button>' : ''}</div>
     <div class="cards">${cards.map(([tab, t, n, c]) => `
@@ -720,10 +735,12 @@ document.addEventListener('click', async e => {
       if (!confirm('¿Eliminar esta checklist?')) return;
       await guardar(sb.from('checklists').delete().eq('id', id), 'Checklist eliminada'); return;
     case 'editar-persona': formPersona(db.users.find(u => u.id === id)); return;
-    case 'herr-toggle': {
-      const enHerr = ruta().startsWith('herramientas');
-      const abierto = enHerr ? ui.herrAbierto !== false : !!ui.herrAbierto;
-      ui.herrAbierto = !abierto; render(); return;
+    case 'mas-movil': ui.masMovil = !ui.masMovil; render(); return;
+    case 'cerrar-mas': ui.masMovil = false; return;
+    case 'sub-toggle': {
+      const enSeccion = ruta().split('/')[0] === id;
+      const abierto = enSeccion ? ui.abiertos[id] !== false : !!ui.abiertos[id];
+      ui.abiertos[id] = !abierto; render(); return;
     }
     case 'nueva-nov': formNovedad(); return;
     case 'nov-mas': { const m = $('#nov-mas'); m.hidden = !m.hidden; b.innerHTML = m.hidden ? '▾ Más opciones <small>origen, responsable y observación</small>' : '▴ Menos opciones'; return; }
@@ -758,11 +775,13 @@ document.addEventListener('change', async e => {
   }
 });
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { ui.masMovil = false; render(); });
 
 // Actualiza los datos al volver a la pestaña y cada 2 minutos (si no hay un formulario abierto).
 async function refrescar() {
   if (!sesion || $('#modal').open) return;
+  const foco = document.activeElement;
+  if (foco && /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName)) return;   // alguien está escribiendo: no interrumpir
   try { await recargar(); render(); } catch (e) { /* sin conexión: se reintenta después */ }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refrescar(); });

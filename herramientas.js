@@ -272,7 +272,7 @@ function vCalculadora() {
     </table></div>
     <div class="acciones"><button class="btn-sec chico" data-h="calc-agregar">+ Periodo</button><button class="btn-sec chico" data-h="calc-agregar-sim">+ Periodo simultáneo</button></div>
     <div class="resultado" id="calc-resultado">${resultadoCalc(r)}</div>
-    <div class="acciones"><button class="btn" data-h="calc-imprimir">Imprimir / guardar PDF</button><button class="btn-sec" data-h="calc-limpiar">Empezar de nuevo</button></div>`;
+    <div class="acciones"><button class="btn" data-h="calc-imprimir">Imprimir / guardar PDF</button>${botonGuardarEnFicha('calculo')}<button class="btn-sec" data-h="calc-limpiar">Empezar de nuevo</button></div>`;
 }
 function resultadoCalc(r) {
   return `
@@ -578,6 +578,7 @@ function vCertificacion() {
       <label>DNI<input data-h="cert" data-k="dni" value="${esc(c.dni)}" placeholder="26.843.468"></label>
     </div>
     <div class="dos">
+      <label>Legajo<input data-h="cert" data-k="legajo" value="${esc(c.legajo || '')}" inputmode="numeric"></label>
       <label>Código<input data-h="cert" data-k="codigo" value="${esc(c.codigo)}"></label>
       <label>Trato<select data-h="cert" data-k="trato"><option ${c.trato === 'Sr.' ? 'selected' : ''}>Sr.</option><option ${c.trato === 'Sra.' ? 'selected' : ''}>Sra.</option></select></label>
     </div>
@@ -606,7 +607,7 @@ function vCertificacion() {
     ${lista(c.desc, 'desc', [['pct', '%', 'corto'], ['desde', 'Desde', '', 'date'], ['hasta', 'Hasta', '', 'date']])}
     <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="desc">+ Periodo de descuento</button></div>
     <label>Fecha de emisión<input type="date" data-h="cert" data-k="emision" value="${c.emision}"></label>
-    <div class="acciones"><button class="btn" data-h="cert-word">Descargar Word</button><button class="btn-sec" data-h="cert-imprimir">Imprimir / PDF</button><button class="btn-sec" data-h="cert-limpiar">Empezar de nuevo</button></div>`;
+    <div class="acciones"><button class="btn" data-h="cert-word">Descargar Word</button><button class="btn-sec" data-h="cert-imprimir">Imprimir / PDF</button>${botonGuardarEnFicha('certificacion')}<button class="btn-sec" data-h="cert-limpiar">Empezar de nuevo</button></div>`;
 }
 function htmlCertificacion() {
   const c = herr.cert, f = aFechaLocal(c.emision);

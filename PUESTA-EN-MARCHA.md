@@ -10,6 +10,10 @@ Pasos para dejar funcionando el login real y los datos compartidos. Se hacen una
 ## 1b. Activar Novedades de personal
 Igual que el paso 1, pero con el archivo `supabase/novedades.sql`. Crea la tabla donde se registran las altas, bajas y movimientos a cargar en el SAP (solo legajo y decreto, sin nombres). Si no se corre, la web funciona igual y la sección Novedades muestra un aviso.
 
+## 1c. Activar Personal (fichas de agentes)
+Igual que el paso 1, con `supabase/personal.sql`. Crea las fichas de agentes, el control de decretos, los cálculos y certificaciones guardados y el registro de cambios.
+**Guarda datos personales:** no importar los Excel reales hasta tener la autorización escrita del municipio. Soporte no ve las fichas.
+
 ## 2. Cerrar el registro libre
 Supabase → **Authentication** → **Sign In / Providers** (o **Settings**):
 - Desactivar **Allow new users to sign up**.
