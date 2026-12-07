@@ -329,6 +329,7 @@ const ESTADOS_JUB = [
   ['telex', 'Debe telex', t => t.includes('TELEX')],
   ['falta', 'Falta documentación', t => /FALTA|DEBE/.test(t) && !t.includes('TELEX')],
   ['novino', 'No se presentó', t => /NO VINO|NO CONCURRIO|NO SE PRESENTO/.test(t)],
+  ['notificado', 'Notificado', t => /NOTIFICADO/.test(t)],
 ];
 function fechaJubilacion(a) {
   const t = norm(a.tipo_jubilacion);
@@ -371,11 +372,14 @@ function tarjetaProximo(p) {
   if (estados.some(e => e[0] === 'telex')) falta.push('Pedir telex');
   if (estados.some(e => e[0] === 'falta')) falta.push('Completar documentación');
   const cuando = p.dias < 0 ? `cumplió hace ${-p.dias} día${p.dias === -1 ? '' : 's'}` : p.dias === 0 ? 'hoy' : `faltan ${p.dias} día${p.dias === 1 ? '' : 's'}`;
+  const citado = estados.some(e => e[0] === 'citado'), notificado = /NOTIFICADO/.test(t);
   return `<article class="proximo ${p.plazo[4]}">
-    <div class="proximo-top"><a href="#/personal/agente/${a.legajo}"><b>${esc(a.apellido_nombre)}</b></a><span class="cuando">${fechaTexto(p.fecha)} · ${cuando}</span></div>
+    <div class="proximo-top"><label class="check sel"><input type="checkbox" data-a="sel-citar" data-id="${a.legajo}" ${pers.selCitar.has(a.legajo) ? 'checked' : ''} aria-label="Elegir para citar"><a href="#/personal/agente/${a.legajo}"><b>${esc(a.apellido_nombre)}</b></a></label><span class="cuando">${fechaTexto(p.fecha)} · ${cuando}</span></div>
     <div class="meta"><span>Legajo ${a.legajo}</span>${a.sector ? `<span>${esc(a.sector)}</span>` : ''}<span>${p.tipo}${p.fuente === 'estimada' ? ' <small class="auto">(estimada)</small>' : ''}</span></div>
     <div class="chips">${estados.map(e => `<span class="chip est-${e[0]}">${e[1]}</span>`).join('')}${falta.map(f => `<span class="chip falta">Falta: ${f}</span>`).join('')}${!estados.length && !falta.length ? '<span class="chip">Sin novedades</span>' : ''}</div>
     <input class="en-linea" data-a="situacion" data-id="${a.legajo}" value="${esc(a.situacion)}" aria-label="Situación de ${esc(a.apellido_nombre)}" placeholder="Situación: citado el…, legajo completo, debe telex…">
+    <div class="acciones"><button class="${citado ? 'btn-sec' : 'btn'} chico" data-a="citar-uno" data-id="${a.legajo}">${citado ? 'Citar de nuevo' : 'Citar'}</button>
+      ${citado && !notificado ? `<button class="btn-sec chico" data-a="notificado" data-id="${a.legajo}">Volvió el talón: notificado</button>` : ''}</div>
   </article>`;
 }
 function vJubilaciones() {
@@ -387,6 +391,7 @@ function vJubilaciones() {
     const grupos = PLAZOS.map(p => [p, l.filter(x => x.plazo[0] === p[0])]).filter(([, xs]) => xs.length);
     return `${encabezadoPers('Próximos a jubilarse')}${tabs}
       <p class="sub">Se arma solo con las fichas: usa la fecha del padrón si está, y si no la estima con nacimiento e ingreso. Muestra el próximo año. La situación se escribe en cada tarjeta y queda guardada.</p>
+      <div class="barra-citar" id="barra-citar" ${pers.selCitar.size ? '' : 'hidden'}><span><b>${pers.selCitar.size}</b> elegidas</span><button class="btn" data-a="citar-sel">Citar a las elegidas</button></div>
       ${l.length ? `<div class="chips">
         <button class="chip-btn ${f === 'todos' ? 'act' : ''}" data-a="plazo-filtro" data-v="todos">Todos <span>${l.length}</span></button>
         ${grupos.map(([p, xs]) => `<button class="chip-btn ${p[4]} ${f === p[0] ? 'act' : ''}" data-a="plazo-filtro" data-v="${p[0]}">${p[1]} <span>${xs.length}</span></button>`).join('')}
@@ -658,3 +663,209 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('focusin', e => { if (e.target.classList?.contains('bg-input') && usaPersonal() && !pers.cargado && !pers.cargando) cargarPersonal(); });
 document.addEventListener('click', e => { if (!e.target.closest('.buscador-global')) document.querySelectorAll('.buscador-res').forEach(c => { c.hidden = true; }); });
+
+// =====================================================================
+// Citaciones a jubilarse
+// =====================================================================
+const OFICINA = {
+  dependencia: 'Dirección General de Delegación Previsional',
+  lugar: 'Oficina de Delegación Previsional',
+  horario: 'de lunes a viernes de 8 a 14 h',
+  telefono: '4237-1601 (internos 2284 / 2352)',
+};
+const DOC_CITACION = [
+  'DNI.',
+  'Telex de las 4 pantallas de ANSES (actualizado).',
+  'Si trabajó en otros lugares de la Provincia de Buenos Aires: certificaciones de servicios, certificado de trabajo o documentación que acredite los años aportados.',
+];
+const MESES_LARGO = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const fechaCita = iso => { const d = aFecha(iso); return `${DIAS_SEMANA[d.getDay()]} ${d.getDate()} de ${MESES_LARGO[d.getMonth()]}`; };
+const fechaCarta = iso => { const d = aFecha(iso); return `${d.getDate()} de ${MESES_LARGO[d.getMonth()]} de ${d.getFullYear()}`; };
+function proximoHabil() { const d = new Date(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6); return ymd(d); }
+const sumarMinutos = (hhmm, min) => { const [h, m] = hhmm.split(':').map(Number), t = h * 60 + m + min; return `${z(Math.floor(t / 60) % 24)}:${z(t % 60)}`; };
+
+pers.selCitar = new Set();
+function formCitacion(legajos) {
+  const agentes = legajos.map(l => pers.porLegajo.get(l)).filter(Boolean)
+    .sort((a, b) => (a.sector || '').localeCompare(b.sector || '') || a.apellido_nombre.localeCompare(b.apellido_nombre));
+  if (!agentes.length) return;
+  abrirModal(`
+    <form class="form"><h2>Citar a ${agentes.length === 1 ? esc(agentes[0].apellido_nombre) : `${agentes.length} personas`}</h2>
+      <div class="tres">
+        <label>Día<input type="date" name="fecha" required value="${proximoHabil()}" min="${hoy()}"></label>
+        <label>Hora${agentes.length > 1 ? ' de la primera' : ''}<input type="time" name="hora" required value="09:00" min="08:00" max="13:30"></label>
+        ${agentes.length > 1 ? `<label>Cada cuántos minutos<select name="intervalo"><option value="0">Todos a la misma hora</option><option value="15">15</option><option value="20" selected>20</option><option value="30">30</option></select></label>` : '<input type="hidden" name="intervalo" value="0">'}
+      </div>
+      <label>Lugar<input name="lugar" required value="${esc(OFICINA.lugar)}"></label>
+      <p class="sub" id="cita-horarios"></p>
+      <p class="sub">Se genera una carta por persona con su talón de notificación, ordenadas por sector, y una hoja de entrega por sector para firmar el recibido. En cada ficha queda anotado "Citado para…".</p>
+      ${botonesForm('Generar citaciones')}
+    </form>`, async d => {
+    const citas = agentes.map((a, i) => ({ a, fecha: d.fecha, hora: sumarMinutos(d.hora, i * Number(d.intervalo || 0)), lugar: d.lugar.trim() }));
+    const tarde = citas.filter(c => c.hora > '13:45');
+    if (tarde.length && !confirm(`${tarde.length} citación${tarde.length > 1 ? 'es quedan' : ' queda'} después de las 13:45 y la oficina atiende hasta las 14 h. ¿Seguir igual?`)) return false;
+    imprimirCitaciones(citas);
+    // Anota la citación en cada ficha, sin perder lo que ya decía la situación.
+    for (const c of citas) {
+      const previa = c.a.situacion.replace(/\s*·?\s*CITADO PARA EL [^·]*/i, '').trim();
+      const situacion = `CITADO PARA EL ${fechaTexto(c.fecha)} ${c.hora}${previa ? ' · ' + previa : ''}`;
+      const { error } = await sb.from('agentes').update({ situacion }).eq('legajo', c.a.legajo);
+      if (!error) c.a.situacion = situacion;
+    }
+    pers.selCitar.clear();
+    render();
+    mostrarAvisosCitacion(citas);
+    return true;
+  });
+  const actualizar = () => {
+    const f = $('#modal form'); if (!f) return;
+    const n = Number(f.intervalo?.value || 0), h = f.hora.value || '09:00';
+    $('#cita-horarios').textContent = agentes.length > 1 && n ? `Horarios: de ${h} a ${sumarMinutos(h, (agentes.length - 1) * n)}.` : '';
+  };
+  $('#modal form').addEventListener('input', actualizar); actualizar();
+}
+
+const DOC_CSS = `
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, Arial, sans-serif; font-size: 10.5pt; color: #1d2733; line-height: 1.55; }
+  .hoja { width: 210mm; min-height: 297mm; padding: 14mm 18mm 10mm; display: flex; flex-direction: column; page-break-after: always; }
+  .hoja:last-child { page-break-after: auto; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 8px; border-bottom: 2px solid #1f4e79; }
+  .muni { font-size: 8.5pt; font-weight: 600; letter-spacing: 2.2px; text-transform: uppercase; color: #4a5a6b; }
+  .dir { font: 700 14pt Lora, Georgia, serif; color: #1f4e79; margin-top: 2px; }
+  .datos-of { font-size: 7.5pt; color: #6b7785; margin-top: 3px; }
+  .ref { text-align: right; font-size: 8pt; color: #4a5a6b; white-space: nowrap; padding-left: 12px; } .ref b { display: block; font-size: 10pt; color: #1d2733; }
+  .lugar-fecha { text-align: right; margin: 18px 0 14px; }
+  p { margin: 8px 0; text-align: justify; }
+  .cita { border: 1.5px solid #1f4e79; border-radius: 6px; padding: 10px 14px; margin: 12px 0; display: grid; grid-template-columns: 1.3fr .7fr 1.4fr; gap: 8px; background: #f4f7fa; }
+  .cita span { display: block; font-size: 7pt; text-transform: uppercase; letter-spacing: 1px; color: #6b7785; } .cita b { font-size: 11pt; color: #1f4e79; }
+  ul.docs { margin: 4px 0; padding: 0; list-style: none; }
+  ul.docs li { padding: 3px 0 3px 22px; position: relative; }
+  ul.docs li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 10px; height: 10px; border: 1.2px solid #1f4e79; border-radius: 2px; }
+  .firmas { margin-top: auto; padding-top: 10px; }
+  .firma-dir { border: 1px solid #c9d6e3; border-radius: 4px; padding: 8px 10px 26px; width: 56%; margin: 0 auto 18px; text-align: center; font-size: 8.5pt; color: #4a5a6b; } .firma-dir b { display: block; color: #1d2733; }
+  .recorte { border-top: 1px dashed #8a95a3; padding-top: 8px; font-size: 8.5pt; }
+  .recorte .tit { font-size: 7pt; text-transform: uppercase; letter-spacing: 1px; color: #6b7785; text-align: center; margin-bottom: 6px; }
+  .renglones { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; margin-top: 8px; }
+  .renglones div { border-bottom: 1px solid #1d2733; padding-top: 14px; font-size: 7.5pt; color: #6b7785; }
+  footer { display: flex; justify-content: space-between; font-size: 7pt; color: #8a95a3; border-top: 1px solid #e3eaf1; padding-top: 5px; margin-top: 10px; }
+  h1 { font: 700 14pt Lora, Georgia, serif; text-align: center; letter-spacing: 2px; text-transform: uppercase; margin: 14px 0 4px; }
+  h2 { font-size: 9pt; text-transform: uppercase; letter-spacing: 1.4px; color: #1f4e79; margin: 14px 0 5px; padding-bottom: 3px; border-bottom: 1px solid #c9d6e3; }
+  table.entrega { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  table.entrega th { background: #1f4e79; color: #fff; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .6px; padding: 5px 6px; text-align: left; }
+  table.entrega td { border-bottom: 1px solid #c9d6e3; padding: 12px 6px; vertical-align: bottom; }
+  .sub { color: #6b7785; font-size: 8.5pt; }`;
+function membrete(refTitulo, refNumero, refLinea) {
+  return `<header><div><div class="muni">Municipalidad de Florencio Varela</div><div class="dir">${OFICINA.dependencia}</div>
+    <div class="datos-of">${OFICINA.lugar} · Tel. ${OFICINA.telefono} · Atención ${OFICINA.horario}</div></div>
+    <div class="ref">${refTitulo}<b>${refNumero}</b>${refLinea}</div></header>`;
+}
+function cartaCitacion(c, total, i) {
+  const a = c.a, j = fechaJubilacion(a), num = `CIT-${c.fecha.slice(0, 4)}-${a.legajo}`;
+  const reune = j ? (j.fecha < hoy() ? `ya que reúne los requisitos de edad y servicios desde el ${fechaTexto(j.fecha)}` : `ya que reunirá los requisitos de edad y servicios el ${fechaTexto(j.fecha)}`) : 'de acuerdo con su situación de edad y servicios';
+  return `<section class="hoja">
+    ${membrete('Citación N.º', num, `Legajo ${a.legajo}`)}
+    <p class="lugar-fecha">Florencio Varela, ${fechaCarta(hoy())}</p>
+    <p><b>Agente: ${esc(a.apellido_nombre)}</b><br>Legajo ${a.legajo}${a.sector ? ` · ${esc(a.sector)}` : ''}<br>S / D</p>
+    <p>Por medio de la presente se le cita a concurrir a esta Dirección General para iniciar los trámites de su <b>${j ? (j.tipo === 'Ordinaria' ? 'jubilación ordinaria' : j.tipo === 'Edad avanzada' ? 'jubilación por edad avanzada' : 'jubilación') : 'jubilación'}</b> ante el Instituto de Previsión Social de la Provincia de Buenos Aires, ${reune}.</p>
+    <div class="cita"><div><span>Día</span><b>${fechaCita(c.fecha)}</b></div><div><span>Hora</span><b>${c.hora} h</b></div><div><span>Lugar</span><b>${esc(c.lugar)}</b></div></div>
+    <p>Deberá presentarse con la siguiente documentación:</p>
+    <ul class="docs">${DOC_CITACION.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <p>Ante cualquier consulta, puede comunicarse al ${OFICINA.telefono}, ${OFICINA.horario}.</p>
+    <p>Sin otro particular, saludamos a usted atentamente.</p>
+    <div class="firmas">
+      <div class="firma-dir"><b>${OFICINA.dependencia.toUpperCase()}</b>Firma y sello</div>
+      <div class="recorte"><div class="tit">Constancia de notificación — recortar y devolver firmado</div>
+        Me notifico de la citación N.º ${num} para el ${fechaTexto(c.fecha)} a las ${c.hora} h. Legajo ${a.legajo}.
+        <div class="renglones"><div>Firma</div><div>Aclaración y DNI</div><div>Fecha</div><div>Recibió (Dirección)</div></div></div>
+    </div>
+    <footer><span>Generado con Tareas FV · Legajo ${a.legajo} · ${num}</span><span>Citación ${i + 1} de ${total}</span></footer>
+  </section>`;
+}
+function hojaEntrega(sector, citas) {
+  return `<section class="hoja">
+    ${membrete('Hoja de entrega', esc(sector || 'Sin sector'), `${fechaCarta(hoy())}`)}
+    <h1>Entrega de citaciones</h1>
+    <p class="sub" style="text-align:center">Sector: <b>${esc(sector || 'Sin sector')}</b> · ${citas.length} citación${citas.length > 1 ? 'es' : ''}</p>
+    <table class="entrega"><thead><tr><th>Legajo</th><th>Apellido y nombre</th><th>Citado para</th><th>Firma de recibido</th><th>Aclaración</th><th>Fecha</th></tr></thead>
+      <tbody>${citas.map(c => `<tr><td>${c.a.legajo}</td><td>${esc(c.a.apellido_nombre)}</td><td>${fechaTexto(c.fecha)} ${c.hora} h</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
+    <div class="firmas"><div class="renglones"><div>Entregó (Dirección)</div><div>Recibió (responsable del sector)</div></div></div>
+    <footer><span>Generado con Tareas FV</span><span>Hoja de entrega · ${esc(sector || 'Sin sector')}</span></footer>
+  </section>`;
+}
+function imprimirCitaciones(citas) {
+  const porSector = new Map();
+  citas.forEach(c => { const s = c.a.sector || ''; if (!porSector.has(s)) porSector.set(s, []); porSector.get(s).push(c); });
+  const paginas = citas.map((c, i) => cartaCitacion(c, citas.length, i)).join('') +
+    (citas.length > 1 ? [...porSector].map(([s, cs]) => hojaEntrega(s, cs)).join('') : '');
+  const w = window.open('', '_blank');
+  if (!w) { toast('El navegador bloqueó la ventana. Permití las ventanas emergentes para esta página.'); return; }
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Citaciones ${fechaTexto(citas[0].fecha)}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Lora:wght@700&display=swap" rel="stylesheet">
+    <style>${DOC_CSS}</style></head><body>${paginas}<script>document.fonts.ready.then(() => setTimeout(() => window.print(), 300))<\/script></body></html>`);
+  w.document.close();
+}
+
+// Mensaje de recordatorio por WhatsApp (no reemplaza la carta).
+function textoWhatsApp(c) {
+  const nom = c.a.apellido_nombre.split(',')[1]?.trim().split(' ')[0] || c.a.apellido_nombre;
+  const n = nom.charAt(0) + nom.slice(1).toLowerCase();
+  return `Hola ${n}, te escribimos de la ${OFICINA.dependencia} de la Municipalidad de Florencio Varela. Te citamos el ${fechaCita(c.fecha)} a las ${c.hora} h en ${c.lugar} para iniciar tu trámite de jubilación. Traé: DNI; telex de las 4 pantallas de ANSES (actualizado); y si trabajaste en otros lugares de la Provincia, certificaciones de servicios o documentación que acredite los años aportados. Consultas: ${OFICINA.telefono}, ${OFICINA.horario}.`;
+}
+function numeroWhatsApp(tel) {
+  let d = soloDigitos(tel).replace(/^0/, '');
+  if (d.startsWith('54')) return d.startsWith('549') ? d : '549' + d.slice(2);
+  if (d.length === 8) return '54911' + d;                       // número local del AMBA sin característica
+  if (d.length === 10) return '549' + d;                         // característica + número
+  if (d.length === 12 && d.slice(2, 4) === '15') return '549' + d.slice(0, 2) + d.slice(4);   // 11 15 xxxx xxxx
+  return '';
+}
+function mostrarAvisosCitacion(citas) {
+  setTimeout(() => {
+    const d = $('#modal');
+    d.innerHTML = `<div class="form"><h2>Citaciones generadas</h2>
+      <p class="sub">Se abrió una ventana con las cartas para imprimir${citas.length > 1 ? ' y las hojas de entrega por sector' : ''}. Si querés, mandá además un recordatorio por WhatsApp.</p>
+      <div class="tabla-wrap"><table class="tabla chica"><thead><tr><th>Agente</th><th>Citado para</th><th>Recordatorio</th></tr></thead><tbody>
+      ${citas.map((c, i) => { const n = numeroWhatsApp(c.a.telefono); return `<tr><td>${esc(c.a.apellido_nombre)}<br><small>Legajo ${c.a.legajo}</small></td><td>${fechaTexto(c.fecha)} ${c.hora} h</td>
+        <td>${n ? `<a class="btn-sec chico" href="https://wa.me/${n}?text=${encodeURIComponent(textoWhatsApp(c))}" target="_blank" rel="noopener">WhatsApp</a>` : '<small class="sub">Sin teléfono</small>'}
+        <button class="btn-sec chico" data-a="copiar-wa" data-i="${i}">Copiar mensaje</button></td></tr>`; }).join('')}
+      </tbody></table></div>
+      <div class="acciones fin"><button class="btn" data-a="cerrar">Listo</button></div></div>`;
+    d._citas = citas;
+    d.showModal();
+  }, 50);
+}
+
+// Al volver el talón firmado: "Notificado el …".
+async function marcarNotificado(legajo) {
+  const a = pers.porLegajo.get(legajo);
+  if (!a) return;
+  const situacion = `${a.situacion.replace(/\s*·?\s*NOTIFICADO EL [^·]*/i, '').trim()} · NOTIFICADO EL ${fechaTexto(hoy())}`.replace(/^ · /, '');
+  const { error } = await sb.from('agentes').update({ situacion }).eq('legajo', legajo);
+  if (error) { toast(traducirError(error)); return; }
+  a.situacion = situacion; render(); toast('Marcado como notificado');
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const { a } = b.dataset;
+  if (a === 'citar-uno') formCitacion([b.dataset.id]);
+  else if (a === 'citar-sel') formCitacion([...pers.selCitar]);
+  else if (a === 'notificado') marcarNotificado(b.dataset.id);
+  else if (a === 'copiar-wa') {
+    const c = $('#modal')._citas?.[Number(b.dataset.i)];
+    if (!c) return;
+    try { await navigator.clipboard.writeText(textoWhatsApp(c)); toast('Mensaje copiado'); }
+    catch (err) { prompt('Copiá el mensaje:', textoWhatsApp(c)); }
+  }
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset?.a !== 'sel-citar') return;
+  el.checked ? pers.selCitar.add(el.dataset.id) : pers.selCitar.delete(el.dataset.id);
+  const barra = $('#barra-citar');
+  if (barra) { barra.hidden = !pers.selCitar.size; barra.querySelector('b').textContent = pers.selCitar.size; }
+});

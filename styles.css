@@ -292,3 +292,8 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .chip.est-citado, .chip.est-completo { background: #e3f2e7; color: #1e6b34; }
 .chip.est-telex, .chip.est-falta { background: #fff1dc; color: #8a5300; }
 .chip.est-novino, .chip.falta { background: #fde4e4; color: #a12020; }
+.proximo label.sel { display: flex; align-items: center; gap: 8px; }
+.proximo label.sel input { width: auto; }
+.barra-citar { position: sticky; top: 8px; z-index: 20; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--azul); color: #fff; padding: 8px 14px; border-radius: 10px; margin: 8px 0; }
+.barra-citar .btn { background: #fff; color: var(--azul); }
+.chip.est-notificado { background: #e3f2e7; color: #1e6b34; }
