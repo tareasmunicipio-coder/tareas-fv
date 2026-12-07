@@ -683,6 +683,7 @@ const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'vier
 const fechaCita = iso => { const d = aFecha(iso); return `${DIAS_SEMANA[d.getDay()]} ${d.getDate()} de ${MESES_LARGO[d.getMonth()]}`; };
 const fechaCarta = iso => { const d = aFecha(iso); return `${d.getDate()} de ${MESES_LARGO[d.getMonth()]} de ${d.getFullYear()}`; };
 function proximoHabil() { const d = new Date(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6); return ymd(d); }
+const enLugar = l => `en ${/^(oficina|sede|direcci|sala|mesa)/i.test(l) ? 'la ' : ''}${l}`;
 const sumarMinutos = (hhmm, min) => { const [h, m] = hhmm.split(':').map(Number), t = h * 60 + m + min; return `${z(Math.floor(t / 60) % 24)}:${z(t % 60)}`; };
 
 pers.selCitar = new Set();
@@ -726,85 +727,81 @@ function formCitacion(legajos) {
   $('#modal form').addEventListener('input', actualizar); actualizar();
 }
 
+// Formato de nota oficial tradicional: Arial negra, membrete centrado, sin colores ni recuadros decorativos.
 const DOC_CSS = `
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Inter, Arial, sans-serif; font-size: 10.5pt; color: #1d2733; line-height: 1.55; }
-  .hoja { width: 210mm; min-height: 297mm; padding: 14mm 18mm 10mm; display: flex; flex-direction: column; page-break-after: always; }
+  body { margin: 0; font-family: Arial, "Liberation Sans", Helvetica, sans-serif; font-size: 11pt; color: #000; line-height: 1.5; }
+  .hoja { width: 210mm; height: 297mm; overflow: hidden; padding: 15mm 22mm 12mm 25mm; display: flex; flex-direction: column; page-break-after: always; }
   .hoja:last-child { page-break-after: auto; }
-  header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 8px; border-bottom: 2px solid #1f4e79; }
-  .muni { font-size: 8.5pt; font-weight: 600; letter-spacing: 2.2px; text-transform: uppercase; color: #4a5a6b; }
-  .dir { font: 700 14pt Lora, Georgia, serif; color: #1f4e79; margin-top: 2px; }
-  .datos-of { font-size: 7.5pt; color: #6b7785; margin-top: 3px; }
-  .ref { text-align: right; font-size: 8pt; color: #4a5a6b; white-space: nowrap; padding-left: 12px; } .ref b { display: block; font-size: 10pt; color: #1d2733; }
-  .lugar-fecha { text-align: right; margin: 18px 0 14px; }
-  p { margin: 8px 0; text-align: justify; }
-  .cita { border: 1.5px solid #1f4e79; border-radius: 6px; padding: 10px 14px; margin: 12px 0; display: grid; grid-template-columns: 1.3fr .7fr 1.4fr; gap: 8px; background: #f4f7fa; }
-  .cita span { display: block; font-size: 7pt; text-transform: uppercase; letter-spacing: 1px; color: #6b7785; } .cita b { font-size: 11pt; color: #1f4e79; }
-  ul.docs { margin: 4px 0; padding: 0; list-style: none; }
-  ul.docs li { padding: 3px 0 3px 22px; position: relative; }
-  ul.docs li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 10px; height: 10px; border: 1.2px solid #1f4e79; border-radius: 2px; }
-  .firmas { margin-top: auto; padding-top: 10px; }
-  .firma-dir { border: 1px solid #c9d6e3; border-radius: 4px; padding: 8px 10px 26px; width: 56%; margin: 0 auto 18px; text-align: center; font-size: 8.5pt; color: #4a5a6b; } .firma-dir b { display: block; color: #1d2733; }
-  .recorte { border-top: 1px dashed #8a95a3; padding-top: 8px; font-size: 8.5pt; }
-  .recorte .tit { font-size: 7pt; text-transform: uppercase; letter-spacing: 1px; color: #6b7785; text-align: center; margin-bottom: 6px; }
-  .renglones { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; margin-top: 8px; }
-  .renglones div { border-bottom: 1px solid #1d2733; padding-top: 14px; font-size: 7.5pt; color: #6b7785; }
-  footer { display: flex; justify-content: space-between; font-size: 7pt; color: #8a95a3; border-top: 1px solid #e3eaf1; padding-top: 5px; margin-top: 10px; }
-  h1 { font: 700 14pt Lora, Georgia, serif; text-align: center; letter-spacing: 2px; text-transform: uppercase; margin: 14px 0 4px; }
-  h2 { font-size: 9pt; text-transform: uppercase; letter-spacing: 1.4px; color: #1f4e79; margin: 14px 0 5px; padding-bottom: 3px; border-bottom: 1px solid #c9d6e3; }
-  table.entrega { width: 100%; border-collapse: collapse; font-size: 9pt; }
-  table.entrega th { background: #1f4e79; color: #fff; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .6px; padding: 5px 6px; text-align: left; }
-  table.entrega td { border-bottom: 1px solid #c9d6e3; padding: 12px 6px; vertical-align: bottom; }
-  .sub { color: #6b7785; font-size: 8.5pt; }`;
-function membrete(refTitulo, refNumero, refLinea) {
-  return `<header><div><div class="muni">Municipalidad de Florencio Varela</div><div class="dir">${OFICINA.dependencia}</div>
-    <div class="datos-of">${OFICINA.lugar} · Tel. ${OFICINA.telefono} · Atención ${OFICINA.horario}</div></div>
-    <div class="ref">${refTitulo}<b>${refNumero}</b>${refLinea}</div></header>`;
+  .membrete { text-align: center; padding-bottom: 6px; border-bottom: 1px solid #000; }
+  .membrete .muni { font-weight: bold; font-size: 12pt; }
+  .membrete .dir { font-size: 11pt; }
+  .membrete .of { font-size: 8.5pt; margin-top: 2px; }
+  .lugar-fecha { text-align: right; margin: 22px 0 18px; }
+  .ref { margin: 0 0 16px; }
+  .destinatario { margin-bottom: 16px; }
+  p { margin: 0 0 10px; text-align: justify; }
+  .sangria { text-indent: 1.25cm; }
+  ol.docs { margin: 0 0 10px 1.25cm; padding-left: 1.5em; }
+  ol.docs li { margin: 2px 0; }
+  .firma { margin: auto 0 0 auto; width: 70mm; text-align: center; padding-top: 22mm; font-size: 10pt; }
+  .firma div { border-top: 1px solid #000; padding-top: 3px; }
+  .talon { margin-top: 10mm; font-size: 10pt; }
+  .talon .corte { text-align: center; font-size: 8pt; letter-spacing: 1px; border-top: 1px dashed #000; padding-top: 3px; margin-bottom: 8px; }
+  .talon .lineas { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm 14mm; margin-top: 10mm; }
+  .talon .lineas div { border-top: 1px solid #000; padding-top: 2px; font-size: 9pt; }
+  h1 { font-size: 12pt; font-weight: bold; text-align: center; text-decoration: underline; margin: 22px 0 16px; }
+  table.entrega { width: 100%; border-collapse: collapse; font-size: 10pt; }
+  table.entrega th, table.entrega td { border: 1px solid #000; padding: 4px 6px; text-align: left; }
+  table.entrega th { font-weight: bold; }
+  table.entrega td { height: 13mm; vertical-align: middle; }
+  .pie-firmas { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20mm; padding-top: 30mm; font-size: 10pt; text-align: center; }
+  .pie-firmas div { border-top: 1px solid #000; padding-top: 3px; }`;
+function membrete() {
+  return `<div class="membrete"><div class="muni">MUNICIPALIDAD DE FLORENCIO VARELA</div><div class="dir">${OFICINA.dependencia}</div>
+    <div class="of">${OFICINA.lugar} – Tel. ${OFICINA.telefono} – Atención ${OFICINA.horario}</div></div>`;
 }
-function cartaCitacion(c, total, i) {
+function cartaCitacion(c) {
   const a = c.a, j = fechaJubilacion(a), num = `CIT-${c.fecha.slice(0, 4)}-${a.legajo}`;
-  const reune = j ? (j.fecha < hoy() ? `ya que reúne los requisitos de edad y servicios desde el ${fechaTexto(j.fecha)}` : `ya que reunirá los requisitos de edad y servicios el ${fechaTexto(j.fecha)}`) : 'de acuerdo con su situación de edad y servicios';
+  const tipo = j ? (j.tipo === 'Ordinaria' ? 'jubilación ordinaria' : j.tipo === 'Edad avanzada' ? 'jubilación por edad avanzada' : 'jubilación') : 'jubilación';
+  const reune = j ? (j.fecha < hoy() ? `, por reunir los requisitos de edad y servicios desde el ${fechaTexto(j.fecha)}` : `, por reunir los requisitos de edad y servicios a partir del ${fechaTexto(j.fecha)}`) : '';
   return `<section class="hoja">
-    ${membrete('Citación N.º', num, `Legajo ${a.legajo}`)}
-    <p class="lugar-fecha">Florencio Varela, ${fechaCarta(hoy())}</p>
-    <p><b>Agente: ${esc(a.apellido_nombre)}</b><br>Legajo ${a.legajo}${a.sector ? ` · ${esc(a.sector)}` : ''}<br>S / D</p>
-    <p>Por medio de la presente se le cita a concurrir a esta Dirección General para iniciar los trámites de su <b>${j ? (j.tipo === 'Ordinaria' ? 'jubilación ordinaria' : j.tipo === 'Edad avanzada' ? 'jubilación por edad avanzada' : 'jubilación') : 'jubilación'}</b> ante el Instituto de Previsión Social de la Provincia de Buenos Aires, ${reune}.</p>
-    <div class="cita"><div><span>Día</span><b>${fechaCita(c.fecha)}</b></div><div><span>Hora</span><b>${c.hora} h</b></div><div><span>Lugar</span><b>${esc(c.lugar)}</b></div></div>
-    <p>Deberá presentarse con la siguiente documentación:</p>
-    <ul class="docs">${DOC_CITACION.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-    <p>Ante cualquier consulta, puede comunicarse al ${OFICINA.telefono}, ${OFICINA.horario}.</p>
-    <p>Sin otro particular, saludamos a usted atentamente.</p>
-    <div class="firmas">
-      <div class="firma-dir"><b>${OFICINA.dependencia.toUpperCase()}</b>Firma y sello</div>
-      <div class="recorte"><div class="tit">Constancia de notificación — recortar y devolver firmado</div>
-        Me notifico de la citación N.º ${num} para el ${fechaTexto(c.fecha)} a las ${c.hora} h. Legajo ${a.legajo}.
-        <div class="renglones"><div>Firma</div><div>Aclaración y DNI</div><div>Fecha</div><div>Recibió (Dirección)</div></div></div>
-    </div>
-    <footer><span>Generado con Tareas FV · Legajo ${a.legajo} · ${num}</span><span>Citación ${i + 1} de ${total}</span></footer>
+    ${membrete()}
+    <p class="lugar-fecha">Florencio Varela, ${fechaCarta(hoy())}.</p>
+    <p class="ref"><b>Ref.:</b> Citación N.º ${num} – Inicio de trámite jubilatorio.</p>
+    <p class="destinatario">Agente: <b>${esc(a.apellido_nombre)}</b><br>Legajo N.º ${a.legajo}${a.sector ? `<br>${esc(a.sector)}` : ''}<br><u>S / D</u></p>
+    <p class="sangria">Por la presente se le cita a concurrir a esta Dirección General el día <b>${fechaCita(c.fecha)} de ${c.fecha.slice(0, 4)}, a las ${c.hora} horas</b>, ${esc(enLugar(c.lugar))}, a fin de iniciar los trámites de su ${tipo} ante el Instituto de Previsión Social de la Provincia de Buenos Aires${reune}.</p>
+    <p class="sangria">Deberá presentarse con la siguiente documentación:</p>
+    <ol class="docs" type="a">${DOC_CITACION.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    <p class="sangria">Para cualquier consulta podrá comunicarse al teléfono ${OFICINA.telefono}, ${OFICINA.horario}.</p>
+    <p class="sangria">Sin otro particular, saludo a usted atentamente.</p>
+    <div class="firma"><div>Firma y sello<br>${OFICINA.dependencia}</div></div>
+    <div class="talon"><div class="corte">RECORTAR Y DEVOLVER FIRMADO</div>
+      <b>Constancia de notificación.</b> Me notifico de la Citación N.º ${num} para el día ${fechaTexto(c.fecha)} a las ${c.hora} horas. Legajo N.º ${a.legajo}.
+      <div class="lineas"><div>Firma</div><div>Aclaración y DNI</div><div>Fecha</div><div>Recibió (Delegación Previsional)</div></div></div>
   </section>`;
 }
 function hojaEntrega(sector, citas) {
   return `<section class="hoja">
-    ${membrete('Hoja de entrega', esc(sector || 'Sin sector'), `${fechaCarta(hoy())}`)}
-    <h1>Entrega de citaciones</h1>
-    <p class="sub" style="text-align:center">Sector: <b>${esc(sector || 'Sin sector')}</b> · ${citas.length} citación${citas.length > 1 ? 'es' : ''}</p>
-    <table class="entrega"><thead><tr><th>Legajo</th><th>Apellido y nombre</th><th>Citado para</th><th>Firma de recibido</th><th>Aclaración</th><th>Fecha</th></tr></thead>
+    ${membrete()}
+    <p class="lugar-fecha">Florencio Varela, ${fechaCarta(hoy())}.</p>
+    <h1>CONSTANCIA DE ENTREGA DE CITACIONES</h1>
+    <p>Sector: <b>${esc(sector || 'Sin sector informado')}</b> – Cantidad: ${citas.length}.</p>
+    <table class="entrega"><thead><tr><th>Legajo</th><th>Apellido y nombre</th><th>Citado para</th><th>Firma</th><th>Aclaración</th><th>Fecha</th></tr></thead>
       <tbody>${citas.map(c => `<tr><td>${c.a.legajo}</td><td>${esc(c.a.apellido_nombre)}</td><td>${fechaTexto(c.fecha)} ${c.hora} h</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
-    <div class="firmas"><div class="renglones"><div>Entregó (Dirección)</div><div>Recibió (responsable del sector)</div></div></div>
-    <footer><span>Generado con Tareas FV</span><span>Hoja de entrega · ${esc(sector || 'Sin sector')}</span></footer>
+    <div class="pie-firmas"><div>Entregó<br>Delegación Previsional</div><div>Recibió<br>Responsable del sector</div></div>
   </section>`;
 }
 function imprimirCitaciones(citas) {
   const porSector = new Map();
   citas.forEach(c => { const s = c.a.sector || ''; if (!porSector.has(s)) porSector.set(s, []); porSector.get(s).push(c); });
-  const paginas = citas.map((c, i) => cartaCitacion(c, citas.length, i)).join('') +
+  const paginas = citas.map(c => cartaCitacion(c)).join('') +
     (citas.length > 1 ? [...porSector].map(([s, cs]) => hojaEntrega(s, cs)).join('') : '');
   const w = window.open('', '_blank');
   if (!w) { toast('El navegador bloqueó la ventana. Permití las ventanas emergentes para esta página.'); return; }
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Citaciones ${fechaTexto(citas[0].fecha)}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Lora:wght@700&display=swap" rel="stylesheet">
-    <style>${DOC_CSS}</style></head><body>${paginas}<script>document.fonts.ready.then(() => setTimeout(() => window.print(), 300))<\/script></body></html>`);
+    <style>${DOC_CSS}</style></head><body>${paginas}<script>setTimeout(() => window.print(), 300)<\/script></body></html>`);
   w.document.close();
 }
 
@@ -812,7 +809,7 @@ function imprimirCitaciones(citas) {
 function textoWhatsApp(c) {
   const nom = c.a.apellido_nombre.split(',')[1]?.trim().split(' ')[0] || c.a.apellido_nombre;
   const n = nom.charAt(0) + nom.slice(1).toLowerCase();
-  return `Hola ${n}, te escribimos de la ${OFICINA.dependencia} de la Municipalidad de Florencio Varela. Te citamos el ${fechaCita(c.fecha)} a las ${c.hora} h en ${c.lugar} para iniciar tu trámite de jubilación. Traé: DNI; telex de las 4 pantallas de ANSES (actualizado); y si trabajaste en otros lugares de la Provincia, certificaciones de servicios o documentación que acredite los años aportados. Consultas: ${OFICINA.telefono}, ${OFICINA.horario}.`;
+  return `Hola ${n}, te escribimos de la ${OFICINA.dependencia} de la Municipalidad de Florencio Varela. Te citamos el ${fechaCita(c.fecha)} a las ${c.hora} h ${enLugar(c.lugar)} para iniciar tu trámite de jubilación. Traé: DNI; telex de las 4 pantallas de ANSES (actualizado); y si trabajaste en otros lugares de la Provincia, certificaciones de servicios o documentación que acredite los años aportados. Consultas: ${OFICINA.telefono}, ${OFICINA.horario}.`;
 }
 function numeroWhatsApp(tel) {
   let d = soloDigitos(tel).replace(/^0/, '');
