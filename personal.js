@@ -387,7 +387,10 @@ async function prepararImportacion(files) {
         });
         continue;
       }
-      if (iLeg < 0) { avisos.push(`${f.name} / ${hoja}: no encontré la columna LEGAJO ni DECRETO.`); continue; }
+      if (iLeg < 0) {
+        if (filas.filter(r => r.some(c => celdaTexto(c))).length > 2) avisos.push(`${f.name} / ${hoja}: no encontré la columna LEGAJO ni DECRETO, así que esa hoja no se carga.`);
+        continue;   // hojas vacías o de notas: se saltean sin avisar
+      }
       const mapa = mapearColumnas(filas[iLeg]);
       if (mapa.apellido_nombre === undefined) { avisos.push(`${f.name} / ${hoja}: no encontré la columna del nombre.`); continue; }
       filas.slice(iLeg + 1).forEach(r => {
