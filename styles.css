@@ -297,3 +297,12 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .barra-citar { position: sticky; top: 8px; z-index: 20; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--azul); color: #fff; padding: 8px 14px; border-radius: 10px; margin: 8px 0; }
 .barra-citar .btn { background: #fff; color: var(--azul); }
 .chip.est-notificado { background: #e3f2e7; color: #1e6b34; }
+
+/* ---- ojito para ver la contraseña ---- */
+.clave { position: relative; display: block; }
+.clave input { padding-right: 46px; }
+.clave input::-ms-reveal { display: none; }
+.ojito { position: absolute; right: 2px; top: 0; bottom: 0; width: 42px; display: grid; place-items: center; background: none; border: 0; padding: 0; color: #5b6b7f; cursor: pointer; }
+.ojito:hover { color: var(--azul); }
+.ojito .tachado { display: none; }
+.ojito[aria-pressed="true"] .tachado { display: inline; }

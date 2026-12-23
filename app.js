@@ -198,6 +198,7 @@ function render() {
     <main class="main">${vistas[r]()}</main>`;
 }
 
+const OJITO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="tachado" d="M4 4l16 16"/></svg>';
 function vLogin() {
   return `
   <div class="login"><div class="login-card">
@@ -206,7 +207,7 @@ function vLogin() {
     <p class="sub">Dirección General de Delegación Previsional</p>
     <form class="form" id="form-login">
       <label>Mail<input type="email" name="email" required autocomplete="username"></label>
-      <label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label>
+      <label>Contraseña<span class="clave"><input type="password" name="password" required autocomplete="current-password" aria-label="Contraseña"><button type="button" class="ojito" data-a="ver-clave" aria-label="Mostrar contraseña" title="Mostrar contraseña" aria-pressed="false">${OJITO}</button></span></label>
       ${ui.error ? `<p class="alerta-txt">${esc(ui.error)}</p>` : ''}
       <button class="btn" type="submit">Ingresar</button>
     </form>
@@ -704,6 +705,12 @@ document.addEventListener('click', async e => {
       if (ruta() !== 'tareas') location.hash = '#/tareas'; else render();
       return;
     case 'tab': ui.tab = b.dataset.tab; render(); return;
+    case 'ver-clave': {
+      const campo = b.parentElement.querySelector('input'), ver = campo.type === 'password', t = ver ? 'Ocultar contraseña' : 'Mostrar contraseña';
+      campo.type = ver ? 'text' : 'password';
+      b.setAttribute('aria-pressed', ver); b.setAttribute('aria-label', t); b.title = t;
+      campo.focus(); return;
+    }
     case 'cerrar': $('#modal').close(); return;
     case 'estado': {
       const v = b.dataset.v;
