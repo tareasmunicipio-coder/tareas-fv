@@ -321,3 +321,4 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .hallazgo { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; margin-top: 10px; overflow-wrap: anywhere; }
 .hallazgo .chip { white-space: nowrap; }
 .hallazgo mark { background: #fff0a8; color: inherit; border-radius: 3px; padding: 0 1px; }
+.form label.check input { width: auto; flex: none; }
