@@ -330,3 +330,4 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .planilla tfoot td, .planilla tfoot th { border-top: 2px solid var(--azul); padding: 10px 8px; }
 .tabla-form input[readonly] { background: var(--azul-claro); }
 .extras { margin: 4px 0 8px; }
+.tabla-form td input:not(.corto):not([type="checkbox"]):not([type="date"]) { min-width: 112px; }
