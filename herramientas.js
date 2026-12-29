@@ -6,7 +6,7 @@
 
 // [dirección, título, ícono, nombre corto para el menú, de cuál depende]
 // Las que dependen de otra se despliegan con la flechita de esa opción.
-const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['cese', 'Certificado de cese', '⊟', 'Certificado de cese', 'certificacion'], ['borradores', 'Borradores de certificaciones', '✎', 'Borradores', 'certificacion'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
+const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['planilla', 'Planilla mes por mes', '⊞', 'Planilla mensual', 'certificacion'], ['cese', 'Certificado de cese', '⊟', 'Certificado de cese', 'certificacion'], ['borradores', 'Borradores de certificaciones', '✎', 'Borradores', 'certificacion'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const REP_MUNI = 'Municipalidad de Florencio Varela (Ejecutivo)';
 const REP_HCD = 'Honorable Concejo Deliberante de Florencio Varela (HCD)';
@@ -74,6 +74,7 @@ function nuevaCert() {
     anios: [{ anio: String(new Date().getFullYear()), basico: '', dif: '', esc: '', sac: '', pct: '14' }],
     carrera: [{ fecha: '', texto: '' }],
     bonif: [],
+    extras: [],     // columnas de bonificación que se agregan para esta persona: { id, nombre }
     desc: [{ pct: '14', desde: '', hasta: '' }],
   };
 }
@@ -88,6 +89,7 @@ function aNumero(s) {
   if (!t) return 0;
   if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
   else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+  else if (/^\d{1,3}\.\d{3}$/.test(t)) t = t.replace('.', '');   // "35.275" es treinta y cinco mil, no 35 con decimales
   const n = Number(t);
   return Number.isFinite(n) ? n : NaN;
 }
@@ -567,8 +569,11 @@ function pasarDecretos() {
 // =====================================================================
 // 3. Certificación de servicios año por año (genera un Word)
 // =====================================================================
+// Columnas de importes de la certificación, en orden. Las agregadas van al lado de Dif. H. Básico y suman igual.
+const columnasCert = (c = herr.cert) => [['basico', 'H. Básico'], ['dif', 'Dif. H. Básico'], ...(c.extras || []).map((x, i) => [x.id, x.nombre.trim() || `Dif. H. Básico ${i + 2}`]), ['esc', 'Escalafón'], ['sac', 'S.A.C.']];
+const conPlanilla = (a, k) => !!a.meses?.[k]?.some(v => String(v || '').trim());    // el total de esa columna sale de la planilla
 function totalesAnio(a) {
-  const nums = [a.basico, a.dif, a.esc, a.sac].map(aNumero);
+  const nums = columnasCert().map(([k]) => aNumero(a[k]));
   const base = nums.reduce((t, n) => t + (Number.isFinite(n) ? n : 0), 0);
   const pct = aNumero(a.pct);
   return { base, ips: Math.round(base * (Number.isFinite(pct) ? pct : 0)) / 100, invalido: nums.some(n => Number.isNaN(n)) || Number.isNaN(pct) };
@@ -590,10 +595,12 @@ function vCertificacion() {
       <label>Trato<select data-h="cert" data-k="trato"><option ${c.trato === 'Sr.' ? 'selected' : ''}>Sr.</option><option ${c.trato === 'Sra.' ? 'selected' : ''}>Sra.</option></select></label>
     </div>
     <h3>Importes por año</h3>
+    <p class="sub">¿Tenés los importes mes por mes? Cargalos en la <a href="#/herramientas/planilla">planilla mensual</a>: suma cada año y completa esta tabla sola.</p>
+    ${editorExtras()}
     <div class="tabla-wrap"><table class="tabla tabla-form">
-      <thead><tr><th>Año</th><th>H. Básico</th><th>Dif. H. Básico</th><th>Escalafón</th><th>S.A.C.</th><th>% IPS</th><th>I.P.S.</th><th></th></tr></thead>
+      <thead><tr><th>Año</th>${columnasCert().map(([, t]) => `<th>${esc(t)}</th>`).join('')}<th>% IPS</th><th>I.P.S.</th><th></th></tr></thead>
       <tbody>${c.anios.map((a, i) => { const t = totalesAnio(a); return `<tr>
-        ${['anio', 'basico', 'dif', 'esc', 'sac', 'pct'].map(k => `<td><input data-h="cert-anio" data-i="${i}" data-k="${k}" value="${esc(a[k])}" inputmode="decimal" class="${k === 'anio' || k === 'pct' ? 'corto' : ''}" aria-label="${k}"></td>`).join('')}
+        ${['anio', ...columnasCert().map(([k]) => k), 'pct'].map(k => `<td><input data-h="cert-anio" data-i="${i}" data-k="${k}" value="${esc(a[k])}" inputmode="decimal" ${conPlanilla(a, k) ? 'readonly title="Sale de la planilla mes por mes"' : ''} class="${k === 'anio' || k === 'pct' ? 'corto' : ''}" aria-label="${k}"></td>`).join('')}
         <td class="num" id="cert-ips-${i}">${t.invalido ? '<span class="rojo">revisar</span>' : pesos(t.ips)}</td>
         <td><button class="btn-peligro chico" data-h="cert-quitar" data-l="anios" data-i="${i}" aria-label="Quitar año">✕</button></td></tr>`; }).join('')}</tbody>
     </table></div>
@@ -629,7 +636,7 @@ function htmlCertificacion() {
   const linea = '<span style="letter-spacing:1px">---------------</span>';
   const filas = c.anios.filter(a => a.anio).map(a => {
     const t = totalesAnio(a), v = k => aNumero(a[k]) ? pesos(aNumero(a[k])) : '—';
-    return `<tr><td>${esc(a.anio)}</td><td>${v('basico')}</td><td>${v('dif')}</td><td>${v('esc')}</td><td>${v('sac')}</td><td>${pesos(t.ips)}</td></tr>`;
+    return `<tr><td>${esc(a.anio)}</td><td>${columnasCert().map(([k]) => v(k)).join('</td><td>')}</td><td>${pesos(t.ips)}</td></tr>`;
   }).join('');
   const carrera = c.carrera.filter(x => x.fecha || x.texto).map(x => `<li>${esc(x.fecha)}${x.fecha ? ': ' : ''}${esc(x.texto)}</li>`).join('');
   const bonif = c.bonif.filter(b => b.nombre).map(b => `<p style="margin-left:1cm"><b>${esc(b.nombre.toUpperCase())}${b.pct ? ` (${esc(b.pct)}%)` : ''}</b><br>DESDE: ${fechaTexto(b.desde)} – HASTA: ${fechaTexto(b.hasta)}.</p>`).join('');
@@ -641,7 +648,7 @@ function htmlCertificacion() {
     <p><b>MATRÍCULA INDIVIDUAL:</b> DNI ${esc(c.dni)}</p>
     <p><b>Código:</b> ${esc(c.codigo)}</p>
     <table style="border-collapse:collapse;width:100%" border="1" cellpadding="4">
-      <thead><tr><th>Año</th><th>H. Básico</th><th>Dif. H. Básico</th><th>Escalafón</th><th>S.A.C.</th><th>I.P.S.${usados.length === 1 ? ` (${esc(usados[0])}%)` : ''}</th></tr></thead>
+      <thead><tr><th>Año</th>${columnasCert().map(([, t]) => `<th>${esc(t)}</th>`).join('')}<th>I.P.S.${usados.length === 1 ? ` (${esc(usados[0])}%)` : ''}</th></tr></thead>
       <tbody>${filas}</tbody>
     </table>
     <p>${linea} Los importes están detallados en Pesos. ${linea}</p>
@@ -669,7 +676,7 @@ function imprimirCertificacion() {
     table.papel{margin:0}table.papel>thead>tr>td,table.papel>tbody>tr>td,table.papel>tfoot>tr>td{border:0;padding:0}
     .franja{display:block;width:210mm;height:8.6mm}.logos{display:block;width:178mm;margin:5mm auto 6mm}
     table.papel>tbody>tr>td.cuerpo{padding:0 2cm}table.papel>tfoot>tr>td.pie{height:15mm}
-    .cuerpo tr,.cuerpo li{break-inside:avoid}.cuerpo td,.cuerpo th{font-size:10pt;text-align:center}.cuerpo td+td{text-align:right}
+    .cuerpo tr,.cuerpo li{break-inside:avoid}.cuerpo td,.cuerpo th{font-size:10pt;text-align:center}.cuerpo td+td{text-align:right}${columnasCert().length > 5 ? '.cuerpo table:not(.firmas) td,.cuerpo table:not(.firmas) th{font-size:7pt;padding:4px 3px}' : ''}
     table.firmas{margin-top:12mm;table-layout:fixed;break-inside:avoid}.cuerpo table.firmas td{border:0;padding:1mm 0;text-align:center;vertical-align:top;font-size:9pt}.cuerpo table.firmas td.esc{border:1.5px solid #000;height:10.6mm;padding:0;font-family:Calibri,Carlito,Arial,sans-serif;font-size:10pt;line-height:1.15;vertical-align:middle;box-sizing:border-box}.cuerpo table.firmas td.esc-1{font-size:5pt;height:11.5mm}.cuerpo table.firmas td.esc-3{height:7.6mm}.cuerpo table.firmas td.firma{border-top:1px solid #000}`);
 }
 const DOCX_URL = 'https://cdn.jsdelivr.net/npm/docx@9.22.0/dist/index.iife.js';
@@ -687,9 +694,13 @@ async function armarWord() {
     borders: bordes ? undefined : { top: nada, bottom: nada, left: nada, right: nada, insideHorizontal: nada, insideVertical: nada }, rows: filas });
   const celda = (hijos, ancho) => new D.TableCell({ width: { size: ancho, type: D.WidthType.DXA }, margins: { top: 50, bottom: 50, left: 80, right: 80 }, children: hijos });
   const usados = [...new Set(c.anios.map(a => a.pct).filter(Boolean))];
-  const cols = [1238, 1680, 1680, 1680, 1680, 1680];
-  const fila = (vs, titulo) => new D.TableRow({ cantSplit: true, tableHeader: titulo, children: vs.map((v, i) => celda([new D.Paragraph({ alignment: titulo || !i ? D.AlignmentType.CENTER : D.AlignmentType.RIGHT, children: [t(v, { size: 20, bold: titulo || undefined })] })], cols[i])) });
-  const importes = c.anios.filter(a => a.anio).map(a => { const v = k => aNumero(a[k]) ? pesos(aNumero(a[k])) : '—'; return fila([a.anio, v('basico'), v('dif'), v('esc'), v('sac'), pesos(totalesAnio(a).ips)]); });
+  // Con más columnas la letra de la tabla se achica solo lo necesario para que entre el importe más largo.
+  const importe = (a, k) => aNumero(a[k]) ? pesos(aNumero(a[k])) : '—', montos = columnasCert(), conAnio = c.anios.filter(a => a.anio);
+  const anchoMonto = Math.floor((ANCHO - (montos.length > 5 ? 640 : 1238)) / (montos.length + 1)), cols = [ANCHO - anchoMonto * (montos.length + 1), ...Array(montos.length + 1).fill(anchoMonto)];
+  const largo = Math.max(8, ...conAnio.flatMap(a => [...montos.map(([k]) => importe(a, k).length), pesos(totalesAnio(a).ips).length]));
+  const letra = Math.max(13, Math.min(20, Math.floor((anchoMonto - 170) / 20 / (largo * 0.53) * 2)));   // en medios puntos
+  const fila = (vs, titulo) => new D.TableRow({ cantSplit: true, tableHeader: titulo, children: vs.map((v, i) => celda([new D.Paragraph({ alignment: titulo || !i ? D.AlignmentType.CENTER : D.AlignmentType.RIGHT, children: [t(v, { size: titulo ? Math.min(letra, montos.length > 5 ? 15 : 20) : letra, bold: titulo || undefined })] })], cols[i])) });
+  const importes = conAnio.map(a => fila([a.anio, ...montos.map(([k]) => importe(a, k)), pesos(totalesAnio(a).ips)]));
   const periodo = (titulo, x) => par([t(titulo, { bold: true }), new D.TextRun({ text: `DESDE: ${fechaTexto(x.desde)} – HASTA: ${fechaTexto(x.hasta)}.`, break: 1 })], { indent: { left: 567 }, keepLines: true });
   const bonif = c.bonif.filter(b => b.nombre), desc = c.desc.filter(d => d.pct && (d.desde || d.hasta)), quien = c.nombre.trim().toUpperCase();
   // Sello escalera a la izquierda y, al lado, las tres firmas sobre su línea.
@@ -710,7 +721,7 @@ async function armarWord() {
       children: [
         new D.Paragraph({ heading: D.HeadingLevel.TITLE, children: [t('Certificación de Servicios')] }),
         par([t('APELLIDO Y NOMBRES: ', { bold: true }), t(quien)]), par([t('MATRÍCULA INDIVIDUAL: ', { bold: true }), t(`DNI ${c.dni}`)]), par([t('Código: ', { bold: true }), t(c.codigo)]),
-        tabla(cols, [fila(['Año', 'H. Básico', 'Dif. H. Básico', 'Escalafón', 'S.A.C.', `I.P.S.${usados.length === 1 ? ` (${usados[0]}%)` : ''}`], true), ...importes], true),
+        tabla(cols, [fila(['Año', ...montos.map(([, t2]) => t2), `I.P.S.${usados.length === 1 ? ` (${usados[0]}%)` : ''}`], true), ...importes], true),
         par([t(`${G} Los importes están detallados en Pesos. ${G}`)], { spacing: { before: 200, after: 140 } }),
         par([t(`${G} Se deja constancia de que ${sra ? 'la' : 'el'} ${c.trato} ${quien} se desempeñó en esta comuna según el siguiente detalle:`)], { keepNext: true }),
         ...c.carrera.filter(x => x.fecha || x.texto).map(x => new D.Paragraph({ numbering: { reference: 'carrera', level: 0 }, spacing: { after: 60 }, keepLines: true, children: [t(`${x.fecha}${x.fecha ? ': ' : ''}${x.texto}`)] })),
@@ -742,6 +753,99 @@ async function descargarWord() {
   bajarArchivo(blob, `Certificacion ${c.nombre}`);
   toast('Certificación descargada. Abrila con Word para revisarla.');
 }
+// =====================================================================
+// 3a. Planilla mes por mes: reemplaza la hoja a mano. Suma cada columna y pasa el total del año a la certificación.
+// Los meses se guardan adentro de cada año (anios[i].meses), así van con el borrador y con la ficha.
+// =====================================================================
+const MAX_EXTRAS = 6;
+function editorExtras() {
+  const x = herr.cert.extras;
+  return `<div class="extras">${x.map((e, i) => `<div class="fila-form"><input data-h="cert-lista" data-l="extras" data-i="${i}" data-k="nombre" value="${esc(e.nombre)}" placeholder="Nombre de la bonificación (ej. Dedicación exclusiva)" aria-label="Nombre de la columna" maxlength="40" class="largo"><button class="btn-peligro chico" data-h="extra-quitar" data-i="${i}" aria-label="Quitar la columna">✕</button></div>`).join('')}
+    ${x.length < MAX_EXTRAS ? '<button type="button" class="btn-sec chico" data-h="extra-agregar">+ Columna de bonificación</button>' : ''}</div>`;
+}
+function anioPlanilla() {
+  const as = herr.cert.anios;
+  if (!as.length) as.push({ anio: String(new Date().getFullYear()), basico: '', dif: '', esc: '', sac: '', pct: '14' });
+  herr.planAnio = Math.min(herr.planAnio || 0, as.length - 1);
+  return as[herr.planAnio];
+}
+function sumarMeses(a, k) {
+  const n = (a.meses?.[k] || []).map(aNumero);
+  a[k] = !conPlanilla(a, k) ? '' : n.some(Number.isNaN) ? 'revisar' : pesos(Math.round(n.reduce((t, x) => t + x, 0) * 100) / 100);
+}
+const totalPlanilla = (a, k) => a[k] === 'revisar' ? '<span class="rojo">revisar</span>' : a[k] ? esc(a[k]) : '—';
+function vPlanilla() {
+  const c = herr.cert, a = anioPlanilla(), i = herr.planAnio, cols = columnasCert(), t = totalesAnio(a);
+  return `
+    <p class="sub">Escribí lo de cada mes. Abajo se suma solo y el total pasa a la certificación. Con <b>Enter</b> bajás al mes siguiente, y podés pegar una columna copiada de Excel.</p>
+    <label>Apellido y nombres<input data-h="cert" data-k="nombre" value="${esc(c.nombre)}" placeholder="PÉREZ, JUAN"></label>
+    <div class="tabs anios">${c.anios.map((x, j) => `<button type="button" class="tab ${j === i ? 'act' : ''}" data-h="plan-anio" data-i="${j}">${esc(x.anio) || 'Sin año'}</button>`).join('')}</div>
+    <div class="acciones fila"><span class="sub">Cargar años:</span>
+      <input data-h="cert-rango" data-k="desde" class="corto" placeholder="desde" inputmode="numeric" aria-label="Desde el año">
+      <input data-h="cert-rango" data-k="hasta" class="corto" placeholder="hasta" inputmode="numeric" aria-label="Hasta el año">
+      <button class="btn-sec chico" data-h="cert-generar">Generar años</button></div>
+    <h3>Año ${esc(a.anio)}</h3>
+    ${editorExtras()}
+    <div class="tabla-wrap"><table class="tabla tabla-form planilla">
+      <thead><tr><th>Mes</th>${cols.map(([, n]) => `<th>${esc(n)}</th>`).join('')}</tr></thead>
+      <tbody>${MESES.map((m, j) => `<tr><th scope="row">${m[0].toUpperCase()}${m.slice(1)}</th>${cols.map(([k, n]) => `<td><input data-h="mes" data-i="${i}" data-k="${k}" data-m="${j}" value="${esc(a.meses?.[k]?.[j] || '')}" inputmode="decimal" aria-label="${esc(n)}, ${m}"></td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Total ${esc(a.anio)}</th>${cols.map(([k]) => `<td class="num"><b id="plan-t-${k}">${totalPlanilla(a, k)}</b></td>`).join('')}</tr></tfoot>
+    </table></div>
+    <p>I.P.S. del año (${esc(a.pct)}%): <b id="plan-ips">${t.invalido ? 'revisar' : pesos(t.ips)}</b></p>
+    <div class="acciones"><a class="btn" href="#/herramientas/certificacion">Ir a la certificación</a><button class="btn-sec" data-h="plan-excel">Descargar Excel</button></div>`;
+}
+function escribirMes(i, k, m, valor) {
+  const a = herr.cert.anios[i];
+  // Si el total estaba escrito a mano, la planilla lo reemplaza: se avisa una vez.
+  if (!conPlanilla(a, k) && a[k] && String(valor).trim()) toast(`El total de ${a.anio} que estaba a mano (${a[k]}) pasa a ser la suma de los meses.`);
+  a.meses = a.meses || {}; a.meses[k] = a.meses[k] || Array(12).fill('');
+  a.meses[k][m] = valor; sumarMeses(a, k);
+  const t = totalesAnio(a), el = document.getElementById(`plan-t-${k}`), ips = $('#plan-ips');
+  if (el) el.innerHTML = totalPlanilla(a, k);
+  if (ips) ips.textContent = t.invalido ? 'revisar' : pesos(t.ips);
+}
+const celdaMes = (k, m) => $(`[data-h="mes"][data-k="${CSS.escape(k)}"][data-m="${m}"]`);
+document.addEventListener('keydown', e => {
+  const d = e.target.dataset;
+  if (d?.h !== 'mes' || !['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const sig = celdaMes(d.k, Number(d.m) + (e.key === 'ArrowUp' ? -1 : 1));
+  if (sig) { sig.focus(); sig.select(); }
+});
+// Pegar desde Excel: una columna o varias, a partir de la celda elegida.
+document.addEventListener('paste', e => {
+  const d = e.target.dataset, texto = e.clipboardData?.getData('text') || '';
+  if (d?.h !== 'mes' || !/[\n\t]/.test(texto.trim())) return;
+  e.preventDefault();
+  const cols = columnasCert().map(([k]) => k), c0 = cols.indexOf(d.k), m0 = Number(d.m);
+  let sobra = false;
+  texto.replace(/\r/g, '').replace(/\n$/, '').split('\n').forEach((f, y) => f.split('\t').forEach((v, x) => {
+    const k = cols[c0 + x], el = k && m0 + y < 12 ? celdaMes(k, m0 + y) : null;
+    if (!el) { if (v.trim()) sobra = true; return; }
+    el.value = v.trim(); escribirMes(Number(d.i), k, m0 + y, el.value);
+  }));
+  revisarHerramientas();
+  toast(sobra ? 'Pegado. Había más datos que casilleros: revisá que esté completo.' : 'Pegado');
+});
+// Excel con una hoja por año y las sumas hechas con fórmulas.
+async function descargarPlanilla() {
+  const c = herr.cert, cols = columnasCert(), anios = c.anios.filter(a => a.anio && cols.some(([k]) => conPlanilla(a, k)));
+  if (!anios.length) { toast('Todavía no hay meses cargados'); return; }
+  try {
+    const X = await cargarXLSX(), libro = X.utils.book_new(), usados = new Set();
+    anios.forEach(a => {
+      const filas = [[c.nombre.toUpperCase()], ['Mes', ...cols.map(([, n]) => n)], ...MESES.map((m, j) => [m, ...cols.map(([k]) => { const v = String(a.meses?.[k]?.[j] || '').trim(), n = aNumero(v); return !v ? null : Number.isNaN(n) ? v : n; })]), ['Total']];
+      const h = X.utils.aoa_to_sheet(filas);
+      cols.forEach(([k], j) => { const l = X.utils.encode_col(j + 1); h[`${l}15`] = conPlanilla(a, k) ? { t: 'n', f: `SUM(${l}3:${l}14)`, v: aNumero(a[k]) || 0 } : { t: 'n', v: aNumero(a[k]) || 0 }; });
+      h['!ref'] = `A1:${X.utils.encode_col(cols.length)}15`; h['!cols'] = [{ wch: 13 }, ...cols.map(([, n]) => ({ wch: Math.max(15, n.length + 2) }))];
+      Object.keys(h).forEach(r => { if (h[r]?.t === 'n') h[r].z = '#,##0.00'; });
+      let n = soloDigitos(a.anio) || 'Año'; while (usados.has(n)) n += ' bis';
+      usados.add(n); X.utils.book_append_sheet(libro, h, n);
+    });
+    bajarArchivo(new Blob([X.write(libro, { type: 'array', bookType: 'xlsx' })]), `Planilla mensual ${c.nombre}`, 'xlsx');
+  } catch (e) { toast(traducirError(e)); }
+}
+
 // =====================================================================
 // 3b. Certificado de cese ("Certificación de cesación de servicios")
 // Usa el Word original de la oficina como plantilla (plantillas/certificado-cese.docx) y solo
@@ -804,10 +908,10 @@ async function descargarCese() {
     toast('Certificado descargado. Abrilo con Word para revisarlo.');
   } catch (e) { toast(traducirError(e)); }
 }
-function bajarArchivo(blob, nombreBase) {
+function bajarArchivo(blob, nombreBase, ext = 'docx') {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${nombreBase.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()}.docx`;
+  a.download = `${nombreBase.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()}.${ext}`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -906,9 +1010,9 @@ function vRespaldo() {
 // como submenú debajo de "Herramientas" en el menú lateral.
 // =====================================================================
 function vHerramientas() {
-  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, cese: vCese, borradores: vBorradoresCert, padrones: vPadrones, respaldo: vRespaldo };
+  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, planilla: vPlanilla, cese: vCese, borradores: vBorradoresCert, padrones: vPadrones, respaldo: vRespaldo };
   const actual = HERR_TABS.find(([id]) => id === herr.tab);
-  const borrTipo = { calculadora: 'calculo', certificacion: 'certificacion', cese: 'cese' }[herr.tab];
+  const borrTipo = { calculadora: 'calculo', certificacion: 'certificacion', planilla: 'certificacion', cese: 'cese' }[herr.tab];
   return `
     <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1>${herr.tab === 'borradores' ? '' : `<p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.${db.borradores && borrTipo ? ' Lo que escribas se guarda solo como borrador, que ves únicamente vos.' : ''}</p>`}</div></div>
     <div class="tabs solo-movil">${HERR_TABS.map(([id, t]) => `<a class="tab ${herr.tab === id ? 'act' : ''}" href="#/herramientas/${id}">${t}</a>`).join('')}</div>
@@ -933,7 +1037,7 @@ function renderConFoco() {
   const a = document.activeElement, d = a && a.dataset ? { ...a.dataset } : null;
   render();
   if (!d || !d.h) return;
-  const sel = ['h', 'i', 'k', 'l'].filter(x => d[x] !== undefined).map(x => `[data-${x}="${CSS.escape(d[x])}"]`).join('');
+  const sel = ['h', 'i', 'k', 'l', 'm'].filter(x => d[x] !== undefined).map(x => `[data-${x}="${CSS.escape(d[x])}"]`).join('');
   const el = document.querySelector(sel);
   if (el) el.focus();
 }
@@ -970,10 +1074,21 @@ document.addEventListener('click', async e => {
       const d = Number($('[data-h="cert-rango"][data-k="desde"]')?.value), h2 = Number($('[data-h="cert-rango"][data-k="hasta"]')?.value);
       if (!(d > 1900 && h2 >= d && h2 - d < 60)) { toast('Escribí los años, por ejemplo 1995 y 2026'); return; }
       const existentes = new Map(herr.cert.anios.filter(a => a.anio).map(a => [a.anio, a]));
+      // Los años fuera del rango que ya tienen importes no se tocan.
+      const conDatos = herr.cert.anios.filter(a => !(Number(a.anio) >= d && Number(a.anio) <= h2) && columnasCert().some(([k]) => a[k]));
       herr.cert.anios = [];
       for (let y = d; y <= h2; y++) herr.cert.anios.push(existentes.get(String(y)) || { anio: String(y), basico: '', dif: '', esc: '', sac: '', pct: '14' });
+      herr.cert.anios = [...herr.cert.anios, ...conDatos].sort((a, b) => Number(a.anio) - Number(b.anio)); herr.planAnio = 0;
       toast(`${h2 - d + 1} años listos para completar`);
       break;
+    }
+    case 'plan-anio': herr.planAnio = i; break;
+    case 'plan-excel': await descargarPlanilla(); return;
+    case 'extra-agregar': herr.cert.extras.push({ id: `x${Math.max(0, ...herr.cert.extras.map(x => Number(x.id.slice(1)))) + 1}`, nombre: '' }); break;
+    case 'extra-quitar': {
+      const { id, nombre: n } = herr.cert.extras[i];
+      if (herr.cert.anios.some(a => a[id]) && !confirm(`¿Quitar la columna “${n || 'sin nombre'}” con sus importes de todos los años?`)) return;
+      herr.cert.extras.splice(i, 1); herr.cert.anios.forEach(a => { delete a[id]; if (a.meses) delete a.meses[id]; }); break;
     }
     case 'cese-word': b.disabled = true; await descargarCese(); b.disabled = false; return;
     case 'cese-limpiar': if (!confirm('¿Borrar todos los datos del certificado?')) return; terminarHerr('cese'); herr.cese = nuevoCese(); break;
@@ -1008,6 +1123,7 @@ document.addEventListener('input', e => {
   }
   else if (h === 'cert') herr.cert[k] = valor;
   else if (h === 'cese') { herr.cese[k] = valor; const av = $('#cese-aviso'); av.textContent = avisoCese(); av.hidden = !av.textContent; }
+  else if (h === 'mes') escribirMes(i, k, Number(el.dataset.m), valor);
   else if (h === 'cert-anio') { herr.cert.anios[i][k] = valor; refrescarIps(i); }
   else if (h === 'cert-lista') herr.cert[el.dataset.l][i][k] = valor;
   else if (h === 'dec-q') herr.dec.q = valor;
@@ -1019,6 +1135,7 @@ document.addEventListener('change', async e => {
   if (h === 'calc-puros') { herr.calc.purosManual = el.checked; refrescarCalc(); return; }
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
   if ((h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) || h === 'calc-corte') { autocompletarCalc(); mostrarAutocompletado(); return; }
+  if (h === 'cert-lista' && el.dataset.l === 'extras') { setTimeout(() => { if (!document.activeElement?.dataset?.h) render(); else renderConFoco(); }, 0); return; }   // el nombre pasa al título de la columna
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
   if (h === 'carpeta-input') {
     // Navegadores sin selector de carpetas: se reciben los archivos de la carpeta elegida.

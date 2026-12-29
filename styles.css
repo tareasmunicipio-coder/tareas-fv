@@ -322,3 +322,11 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .hallazgo .chip { white-space: nowrap; }
 .hallazgo mark { background: #fff0a8; color: inherit; border-radius: 3px; padding: 0 1px; }
 .form label.check input { width: auto; flex: none; }
+
+/* ---- planilla mes por mes ---- */
+.planilla th[scope="row"], .planilla thead th:first-child { position: sticky; left: 0; background: var(--card); text-transform: none; font-size: .88rem; }
+.planilla td, .planilla th { padding: 4px 6px; }
+.planilla td input { min-width: 105px; text-align: right; padding: 7px 8px; }
+.planilla tfoot td, .planilla tfoot th { border-top: 2px solid var(--azul); padding: 10px 8px; }
+.tabla-form input[readonly] { background: var(--azul-claro); }
+.extras { margin: 4px 0 8px; }
