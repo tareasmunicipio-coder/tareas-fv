@@ -209,7 +209,7 @@ function vHistorial(legajo) {
   if (!h) return '<p class="sub">Cargando…</p>';
   if (!h.length) return '<p class="vacio">Sin cambios registrados.</p>';
   const acc = { insert: 'creó', update: 'cambió', delete: 'borró' };
-  return h.map(x => `<p class="sub">${fechaHora(x.cuando)} · ${esc(nombre(x.usuario))} ${acc[x.accion] || x.accion} ${x.tabla === 'documentos' ? 'un documento' : 'la ficha'}${x.campos.length ? `: ${x.campos.map(esc).join(', ')}` : ''}</p>`).join('');
+  return h.map(x => `<p class="sub">${fechaHora(x.cuando)} · ${esc(nombre(x.usuario))} ${acc[x.accion] || x.accion} ${REG_TABLAS[x.tabla] || x.tabla}${x.campos.length ? `: ${x.campos.map(esc).join(', ')}` : ''}</p>`).join('');
 }
 
 // ---------- alta y edición de agentes ----------
@@ -251,7 +251,7 @@ function formAgente(a, legajoNuevo) {
     const ok = await guardarPers(a ? sb.from('agentes').update(fila).eq('legajo', a.legajo) : sb.from('agentes').insert(fila), a ? 'Ficha actualizada' : 'Ficha creada');
     if (ok && !a) location.hash = `#/personal/agente/${fila.legajo}`;
     return ok;
-  });
+  }, { clave: a ? `agente:editar:${a.legajo}` : `agente:nuevo:${legajoNuevo || ''}`, reabrir: () => formAgente(a, legajoNuevo) });
 }
 
 // ---------- registro de decretos ----------
@@ -309,7 +309,7 @@ function formDecreto(legajo) {
     await cargarPersonal(true);
     toast(`Decreto ${fila.numero}/${fila.anio} guardado${d.crearNov === 'on' && fila.tipo ? ' y novedades creadas' : ''}${sinFicha.length ? `. Sin ficha: legajo ${sinFicha.join(', ')}` : ''}`);
     return true;
-  });
+  }, { clave: `decreto:${legajo || 'nuevo'}`, reabrir: () => formDecreto(legajo) });
 }
 
 // ---------- próximos a jubilarse (reemplaza los padrones "AÑO 61", "AÑO 67"…) ----------
@@ -573,6 +573,7 @@ async function guardarEnFicha(tipo) {
   const datos = JSON.parse(JSON.stringify(tipo === 'calculo' ? herr.calc : herr.cert));
   const { error } = await sb.from('documentos').insert({ legajo, tipo, titulo, datos, creado_por: me().id });
   if (error) { toast(traducirError(error)); return; }
+  await terminarHerr(tipo);
   delete pers.docs[legajo];
   toast('Guardado en la ficha');
 }

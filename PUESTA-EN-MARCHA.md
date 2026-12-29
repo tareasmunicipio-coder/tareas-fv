@@ -14,6 +14,9 @@ Igual que el paso 1, pero con el archivo `supabase/novedades.sql`. Crea la tabla
 Igual que el paso 1, con `supabase/personal.sql`. Crea las fichas de agentes, el control de decretos, los cálculos y certificaciones guardados y el registro de cambios.
 **Guarda datos personales:** no importar los Excel reales hasta tener la autorización escrita del municipio. Soporte no ve las fichas.
 
+## 1d. Activar borradores y registro
+Igual que el paso 1, con `supabase/borradores-y-registro.sql`, después de los tres anteriores. Hace que lo que queda a medio escribir se guarde solo (cada persona ve únicamente lo suyo), que quede registrado quién hizo qué en todo el sistema (pantalla **Registro**, para dirección y soporte) y que el mail de Legislación y la fecha del último respaldo sean los mismos para todo el equipo. Si no se corre, la web funciona igual pero sin borradores.
+
 ## 2. Cerrar el registro libre
 Supabase → **Authentication** → **Sign In / Providers** (o **Settings**):
 - Desactivar **Allow new users to sign up**.

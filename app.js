@@ -54,7 +54,7 @@ const SUBMENUS = {
   herramientas: { get tabs() { return HERR_TABS; }, actual: () => herr.tab },
 };
 
-function vacio() { return { users: [], tareas: [], notas: [], checklists: [], novedades: [] }; }
+function vacio() { return { users: [], tareas: [], notas: [], checklists: [], novedades: [], borradores: null, ajustes: null }; }
 
 const me = () => db.users.find(u => u.id === sesion?.user?.id);
 const rol = () => me()?.rol;
@@ -81,7 +81,8 @@ async function recargar() {
   const err = [p, t, n, l, c, i].find(r => r.error);
   if (err) throw err.error;
   // Novedades va aparte: si la tabla todavía no se creó (novedades.sql), el resto sigue andando.
-  const nov = await sb.from('novedades').select('*');
+  // Lo mismo con borradores y ajustes (borradores-y-registro.sql).
+  const [nov, bor, aju] = await Promise.all([sb.from('novedades').select('*'), sb.from('borradores').select('*'), sb.from('ajustes').select('*')]);
   const leidas = l.data || [];
   db = {
     users: (p.data || []).map(u => ({ id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, rol: u.rol, activo: u.activo, debeCambiarClave: u.debe_cambiar_clave })),
@@ -102,6 +103,8 @@ async function recargar() {
       id: x.id, tipo: x.tipo, legajo: x.legajo, decreto: x.decreto, fecha: x.fecha, origen: x.origen, observacion: x.observacion,
       responsable: x.responsable, estado: x.estado, cargadaPor: x.cargada_por, cargadaEn: x.cargada_en, creadoPor: x.creado_por, creadoEn: x.creado_en,
     })),
+    borradores: bor.error ? null : (bor.data || []).map(x => ({ clave: x.clave, datos: x.datos, actualizadoEn: x.actualizado_en })),
+    ajustes: aju.error ? null : Object.fromEntries((aju.data || []).map(x => [x.clave, x.valor])),
   };
 }
 
@@ -162,13 +165,13 @@ function render() {
   let [r, sub, arg] = ruta().split('/');
   if (r === 'herramientas' && HERR_TABS.some(([id]) => id === sub)) herr.tab = sub;
   if (r === 'personal') pers.tab = sub === 'agente' ? 'agentes' : (PERS_TABS.some(([id]) => id === sub) ? sub : 'agentes');
-  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, novedades: vNovedades, equipo: vEquipo, herramientas: vHerramientas, personal: () => vPersonal(sub, arg) };
-  if (!vistas[r] || (r === 'equipo' && !veTodo()) || (r === 'herramientas' && !usaHerramientas()) || (r === 'personal' && !usaPersonal())) r = 'inicio';
+  const vistas = { inicio: vInicio, tareas: vTareas, notas: vNotas, checklists: vChecklists, novedades: vNovedades, equipo: vEquipo, registro: vRegistro, herramientas: vHerramientas, personal: () => vPersonal(sub, arg) };
+  if (!vistas[r] || ((r === 'equipo' || r === 'registro') && !veTodo()) || (r === 'herramientas' && !usaHerramientas()) || (r === 'personal' && !usaPersonal())) r = 'inicio';
   const sinLeer = notasVisibles().filter(noLeida).length;
   const links = [['inicio', 'Inicio', '⌂'], ['tareas', 'Tareas', '✓'], ['novedades', 'Novedades', '⇄'], ['notas', 'Notas', '✎'], ['checklists', 'Checklists', '☰']];
   if (usaPersonal()) links.splice(1, 0, ['personal', 'Personal', '☺']);
   if (usaHerramientas()) links.push(['herramientas', 'Herramientas', '⚒', 'Herram.']);
-  if (veTodo()) links.push(['equipo', 'Equipo', '◉']);
+  if (veTodo()) links.push(['equipo', 'Equipo', '◉'], ['registro', 'Registro', '≡']);
   app.className = 'shell';
   app.innerHTML = `
     <header class="top">
@@ -278,6 +281,7 @@ function vInicio() {
     <div class="cards">${cards.map(([tab, t, n, c]) => `
       <button class="card-num ${c}" data-a="ir-tab" data-tab="${tab}"><span class="num">${n}</span><span>${t}</span></button>`).join('')}
     </div>
+    ${listaBorradores()}
     ${alertaJubilaciones()}
     ${usaHerramientas() ? avisoRespaldo() : ''}
     ${resumenNovedades()}
@@ -518,22 +522,27 @@ function formNovedad() {
       observacion: (d.observacion || '').trim(), responsable: d.responsable || null, creado_por: me().id,
     }));
     return guardar(sb.from('novedades').insert(filas), `${filas.length} novedad${filas.length > 1 ? 'es' : ''} guardada${filas.length > 1 ? 's' : ''}`);
-  });
+  }, { clave: 'novedad:nueva', reabrir: formNovedad });
 }
 
 // ---------- formularios ----------
-function abrirModal(html, alGuardar) {
+// borrador (opcional): { clave, reabrir } para que lo escrito se guarde solo mientras no se termina.
+function abrirModal(html, alGuardar, borrador) {
   const d = $('#modal');
   d.innerHTML = html;
   const f = d.querySelector('form');
+  const bo = borrador ? conectarBorrador(f, borrador) : null;
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const boton = f.querySelector('[type=submit]');
     boton.disabled = true;
+    bo?.enviando();
     const ok = await alGuardar(Object.fromEntries(new FormData(f)), f);
-    if (ok === false) { boton.disabled = false; return; }
+    if (ok === false) { boton.disabled = false; bo?.fallo(); return; }
     d.close();
+    if (bo) { await bo.listo(); if (!d.open) render(); }
   });
+  if (bo) d.addEventListener('close', () => bo.cerrado(), { once: true });
   d.showModal();
   const primero = f.querySelector('input,textarea,select');
   if (primero) primero.focus();
@@ -576,7 +585,7 @@ function formTarea(t) {
     }
     return guardar(sb.from('tareas').insert({ ...fila, creado_por: me().id }),
       `Tarea asignada a ${nombre(d.asignadoA)}${plantilla ? ', con su checklist de pasos' : ''}`);
-  });
+  }, { clave: `tarea:${t ? t.id : 'nueva'}`, reabrir: () => formTarea(t) });
 }
 
 function formNota() {
@@ -591,7 +600,7 @@ function formNota() {
       ${botonesForm('Publicar nota')}
     </form>`, d => guardar(sb.from('notas').insert({
       tipo: d.tipo, titulo: d.titulo.trim(), texto: d.texto.trim(), para: d.para === 'todos' ? null : d.para, creado_por: me().id,
-    }), 'Nota publicada'));
+    }), 'Nota publicada'), { clave: 'nota:nueva', reabrir: formNota });
 }
 
 // Plantillas de pasos por trámite. Son un punto de partida: se pueden editar antes de crear la checklist.
@@ -627,7 +636,7 @@ function formChecklist() {
       .select('id').single();
     if (error) { toast(traducirError(error)); return false; }
     return guardar(sb.from('checklist_items').insert(items.map((texto, orden) => ({ checklist_id: data.id, texto, orden }))), 'Checklist creada');
-  });
+  }, { clave: 'checklist:nueva', reabrir: formChecklist });
 }
 
 function formPersona(u) {
@@ -685,7 +694,7 @@ document.addEventListener('click', async e => {
   const { a, id } = b.dataset;
   const tarea = () => db.tareas.find(t => t.id === id);
   switch (a) {
-    case 'salir': await sb.auth.signOut(); return;
+    case 'salir': await guardarPendientes(); await sb.auth.signOut(); return;
     case 'instalar': instalarApp(); return;
     case 'clave':
       abrirModal(`
@@ -798,7 +807,7 @@ setInterval(refrescar, 120000);
 // ---------- inicio ----------
 async function alCambiarSesion(s) {
   sesion = s;
-  if (!sesion) { db = vacio(); cargando = false; $('#toast').classList.remove('ver'); render(); return; }
+  if (!sesion) { if (db.users.length) { limpiarHerramientas(); reg.filas = null; reg.quien = ''; } db = vacio(); cargando = false; $('#toast').classList.remove('ver'); render(); return; }
   cargando = true; render();
   try { await recargar(); }
   catch (e) { toast(traducirError(e)); }

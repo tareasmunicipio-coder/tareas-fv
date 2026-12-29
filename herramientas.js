@@ -1,8 +1,8 @@
 'use strict';
 /* Tareas FV — Herramientas de la Dirección.
    Todo lo de esta sección se procesa EN ESTE NAVEGADOR: los Excel que se abren
-   no se suben a ningún servidor ni se guardan en la base. Al cerrar o recargar
-   la página, los datos cargados acá desaparecen. */
+   no se suben a ningún servidor ni se guardan en la base. Lo que se escribe en la
+   calculadora y en la certificación sí se guarda, como borrador (borradores.js). */
 
 // [dirección, título, ícono, nombre corto para el menú]
 const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
@@ -468,15 +468,15 @@ async function abrirEscaneo(ruta) {
 }
 
 // Pedido por mail de los decretos que no están escaneados.
-const MAIL_KEY = 'tareasfv_mail_legislacion';
-function pedirPorMail(decretos) {
-  let para = '';
-  try { para = localStorage.getItem(MAIL_KEY) || ''; } catch (e) { /* nada */ }
-  if (!para) {
-    para = (prompt('¿A qué mail se piden los decretos? (Legislación / Archivo). Queda guardado en esta computadora.') || '').trim();
-    if (!para) return;
-    try { localStorage.setItem(MAIL_KEY, para); } catch (e) { /* nada */ }
-  }
+async function cambiarMailLegislacion() {
+  const para = (prompt('¿A qué mail se piden los decretos? (Legislación / Archivo). Queda guardado para todo el equipo.', leerAjuste('mail_legislacion')) || '').trim();
+  if (!para) return '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) { toast('Ese mail no parece válido. Revisalo.'); return ''; }
+  return await guardarAjuste('mail_legislacion', para) ? para : '';
+}
+async function pedirPorMail(decretos) {
+  const para = leerAjuste('mail_legislacion') || await cambiarMailLegislacion();
+  if (!para) return;
   const lineas = decretos.map(d => `- Decreto N.º ${d.decreto}${d.anio ? '/' + d.anio : ''}${d.mes ? ` (${String(d.mes).toLowerCase()} ${d.anio})` : ''}`).join('\n');
   const cuerpo = `Hola, ¿me podrían enviar escaneados los siguientes decretos?\n\n${lineas}\n\nMuchas gracias.\nDirección General de Delegación Previsional`;
   location.href = `mailto:${encodeURIComponent(para)}?subject=${encodeURIComponent('Pedido de decretos escaneados')}&body=${encodeURIComponent(cuerpo)}`;
@@ -494,6 +494,7 @@ function vDecretos() {
          <div class="fila">${k.guardada ? `<button class="btn" data-h="carpeta-reabrir">Abrir la carpeta ${esc(k.nombreGuardado || '')}</button>` : ''}
          <button class="${k.guardada ? 'btn-sec' : 'btn'}" data-h="carpeta-elegir">${k.guardada ? 'Elegir otra' : 'Elegir la carpeta'}</button></div>`}
     <input type="file" id="carpeta-input" data-h="carpeta-input" webkitdirectory multiple hidden>
+    <p class="sub">Mail para pedir los que falten: <b>${esc(leerAjuste('mail_legislacion')) || 'sin cargar'}</b> <button class="link" data-h="mail-cambiar">Cambiar</button></p>
     <h3>Control de decretos (Excel)</h3>
     <p class="sub">Abrí uno o más Excel de decretos para buscar por legajo, nombre o DNI. Se leen en esta computadora y no se suben.</p>
     <label class="archivo">Abrir Excel de decretos<input type="file" accept=".xlsx,.xls,.ods,.csv" multiple data-h="dec-archivo"></label>
@@ -723,17 +724,15 @@ function tablaPadron(lista) {
 // =====================================================================
 // 5. Copias de seguridad
 // =====================================================================
-const RESP_KEY = 'tareasfv_ultimo_respaldo';
 function diasDesdeRespaldo() {
-  let f = null;
-  try { f = localStorage.getItem(RESP_KEY); } catch (e) { /* sin almacenamiento */ }
+  const f = leerAjuste('ultimo_respaldo');
   if (!f) return null;
   return Math.floor((aFecha(hoy()) - aFecha(f)) / 86400000);
 }
 function avisoRespaldo() {
   const d = diasDesdeRespaldo();
   if (d !== null && d < 7) return '';
-  return `<p class="alerta-txt">${d === null ? 'No hay registro de copias de seguridad en esta computadora.' : `Hace ${d} días que no se hace una copia de seguridad.`} <a href="#/herramientas/respaldo">Ver cómo hacerla</a></p>`;
+  return `<p class="alerta-txt">${d === null ? 'No hay registro de copias de seguridad.' : `Hace ${d} días que no se hace una copia de seguridad.`} <a href="#/herramientas/respaldo">Ver cómo hacerla</a></p>`;
 }
 function vRespaldo() {
   const d = diasDesdeRespaldo();
@@ -745,7 +744,7 @@ function vRespaldo() {
       <li>Poné la fecha en el nombre de la carpeta, por ejemplo <i>Respaldo 2026-12-06</i>, así quedan varias versiones y no se pisan.</li>
       <li>Tocá el botón de abajo para registrar que lo hiciste. La web te avisa cuando pase una semana.</li>
     </ol>
-    <p><b>Último respaldo registrado en esta computadora:</b> ${d === null ? 'ninguno' : d === 0 ? 'hoy' : `hace ${d} día${d > 1 ? 's' : ''}`}</p>
+    <p><b>Último respaldo registrado:</b> ${d === null ? 'ninguno' : d === 0 ? 'hoy' : `hace ${d} día${d > 1 ? 's' : ''}`}</p>
     <button class="btn" data-h="resp-hecho">Hice la copia de seguridad hoy</button>`;
 }
 
@@ -757,9 +756,11 @@ function vRespaldo() {
 function vHerramientas() {
   const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, padrones: vPadrones, respaldo: vRespaldo };
   const actual = HERR_TABS.find(([id]) => id === herr.tab);
+  const borrTipo = { calculadora: 'calculo', certificacion: 'certificacion' }[herr.tab];
   return `
-    <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.</p></div></div>
+    <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.${db.borradores && borrTipo ? ' Lo que escribas se guarda solo como borrador, que ves únicamente vos.' : ''}</p></div></div>
     <div class="tabs solo-movil">${HERR_TABS.map(([id, t]) => `<a class="tab ${herr.tab === id ? 'act' : ''}" href="#/herramientas/${id}">${t}</a>`).join('')}</div>
+    ${borrTipo ? borradoresHerr(borrTipo) : ''}
     <section class="bloque herramienta form">${vistas[herr.tab]()}</section>`;
 }
 
@@ -798,7 +799,7 @@ document.addEventListener('click', async e => {
     case 'calc-corte-agregar': herr.calc.cortes.push({ tipo: 'corte', baja: '', reingreso: '' }); autocompletarCalc(); break;
     case 'calc-pase-agregar': herr.calc.cortes.push({ tipo: 'pase', rep: REP_HCD, fecha: '' }); autocompletarCalc(); break;
     case 'calc-quitar-corte': herr.calc.cortes.splice(i, 1); autocompletarCalc(); break;
-    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; herr.calc = nuevaCalc(); break;
+    case 'calc-limpiar': if (!confirm('¿Borrar todos los datos de la calculadora?')) return; terminarHerr('calculo'); herr.calc = nuevaCalc(); break;
     case 'calc-mas': herr.calc.mas = !herr.calc.mas; break;
     case 'calc-puros-auto': delete herr.calc.purosManual; break;
     case 'calc-imprimir': imprimirCalc(); return;
@@ -824,9 +825,10 @@ document.addEventListener('click', async e => {
     }
     case 'cert-word': descargarWord(); return;
     case 'cert-imprimir': abrirImpresion('Certificación de Servicios', htmlCertificacion()); return;
-    case 'cert-limpiar': if (!confirm('¿Borrar todos los datos de la certificación?')) return; herr.cert = nuevaCert(); break;
+    case 'cert-limpiar': if (!confirm('¿Borrar todos los datos de la certificación?')) return; terminarHerr('certificacion'); herr.cert = nuevaCert(); break;
     case 'pad-filtro': herr.pad.filtro = k; break;
-    case 'resp-hecho': try { localStorage.setItem(RESP_KEY, hoy()); } catch (err) { /* nada */ } toast('Copia de seguridad registrada'); break;
+    case 'resp-hecho': if (await guardarAjuste('ultimo_respaldo', hoy())) toast('Copia de seguridad registrada'); break;
+    case 'mail-cambiar': if (await cambiarMailLegislacion()) toast('Mail guardado'); break;
     default: return;
   }
   render();

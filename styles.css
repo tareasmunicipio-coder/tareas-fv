@@ -306,3 +306,11 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .ojito:hover { color: var(--azul); }
 .ojito .tachado { display: none; }
 .ojito[aria-pressed="true"] .tachado { display: inline; }
+
+/* ---- borradores ---- */
+.borrador { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--borde); }
+.borrador:first-of-type { border-top: 0; }
+.borrador > div:first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.borrador .acciones { margin-top: 0; }
+.borr-estado { min-height: 1.3em; }
+.info-txt .link { margin-top: 0; color: inherit; }
