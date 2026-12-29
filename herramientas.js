@@ -74,7 +74,7 @@ function nuevaCert() {
     anios: [{ anio: String(new Date().getFullYear()), basico: '', dif: '', esc: '', sac: '', pct: '14' }],
     carrera: [{ fecha: '', texto: '' }],
     bonif: [],
-    extras: [],     // columnas de bonificación que se agregan para esta persona: { id, nombre, desc: lleva descuento previsional }
+    extras: [],     // columnas de bonificación que se agregan para esta persona: { id, nombre }
     desc: [{ pct: '14', desde: '', hasta: '' }],
   };
 }
@@ -572,11 +572,10 @@ function pasarDecretos() {
 // Columnas de importes de la certificación, en orden. Las agregadas van al lado de Dif. H. Básico y suman igual.
 const columnasCert = (c = herr.cert) => [['basico', 'H. Básico'], ['dif', 'Dif. H. Básico'], ...(c.extras || []).map((x, i) => [x.id, x.nombre.trim() || `Dif. H. Básico ${i + 2}`]), ['esc', 'Escalafón'], ['sac', 'S.A.C.']];
 const conPlanilla = (a, k) => !!a.meses?.[k]?.some(v => String(v || '').trim());    // el total de esa columna sale de la planilla
-// Para el I.P.S. solo cuentan las bonificaciones que llevan descuento previsional.
-const conDescuento = k => herr.cert.extras.find(x => x.id === k)?.desc !== false;
+// Todas las columnas cuentan para el I.P.S.: las bonificaciones sin descuento previsional (como el presentismo) no se cargan.
 function totalesAnio(a) {
-  const cols = columnasCert().map(([k]) => k), nums = cols.map(k => aNumero(a[k]));
-  const base = nums.reduce((t, n, i) => t + (Number.isFinite(n) && conDescuento(cols[i]) ? n : 0), 0);
+  const nums = columnasCert().map(([k]) => aNumero(a[k]));
+  const base = nums.reduce((t, n) => t + (Number.isFinite(n) ? n : 0), 0);
   const pct = aNumero(a.pct);
   return { base, ips: Math.round(base * (Number.isFinite(pct) ? pct : 0)) / 100, invalido: nums.some(n => Number.isNaN(n)) || Number.isNaN(pct) };
 }
@@ -762,8 +761,9 @@ async function descargarWord() {
 const MAX_EXTRAS = 6;
 function editorExtras() {
   const x = herr.cert.extras;
-  return `<div class="extras">${x.map((e, i) => `<div class="fila-form"><input data-h="cert-lista" data-l="extras" data-i="${i}" data-k="nombre" value="${esc(e.nombre)}" placeholder="Nombre de la bonificación (ej. Dedicación exclusiva)" aria-label="Nombre de la columna" maxlength="40" class="largo"><label class="check"><input type="checkbox" data-h="cert-lista" data-l="extras" data-i="${i}" data-k="desc" ${e.desc !== false ? 'checked' : ''}> Con descuento previsional</label><button class="btn-peligro chico" data-h="extra-quitar" data-i="${i}" aria-label="Quitar la columna">✕</button></div>`).join('')}
-    ${x.length < MAX_EXTRAS ? '<button type="button" class="btn-sec chico" data-h="extra-agregar">+ Columna de bonificación</button>' : ''}</div>`;
+  return `<div class="extras">${x.map((e, i) => `<div class="fila-form"><input data-h="cert-lista" data-l="extras" data-i="${i}" data-k="nombre" value="${esc(e.nombre)}" placeholder="Nombre de la bonificación (ej. Dedicación exclusiva)" aria-label="Nombre de la columna" maxlength="40" class="largo"><button class="btn-peligro chico" data-h="extra-quitar" data-i="${i}" aria-label="Quitar la columna">✕</button></div>`).join('')}
+    ${x.length < MAX_EXTRAS ? '<button type="button" class="btn-sec chico" data-h="extra-agregar">+ Columna de bonificación</button>' : ''}
+    <p class="sub">Cargá solo las bonificaciones con descuento previsional (por ejemplo, dedicación exclusiva). Las que no lo tienen, como el presentismo, no van.</p></div>`;
 }
 function anioPlanilla() {
   const as = herr.cert.anios;
@@ -1086,7 +1086,7 @@ document.addEventListener('click', async e => {
     }
     case 'plan-anio': herr.planAnio = i; break;
     case 'plan-excel': await descargarPlanilla(); return;
-    case 'extra-agregar': herr.cert.extras.push({ id: `x${Math.max(0, ...herr.cert.extras.map(x => Number(x.id.slice(1)))) + 1}`, nombre: '', desc: true }); break;
+    case 'extra-agregar': herr.cert.extras.push({ id: `x${Math.max(0, ...herr.cert.extras.map(x => Number(x.id.slice(1)))) + 1}`, nombre: '' }); break;
     case 'extra-quitar': {
       const { id, nombre: n } = herr.cert.extras[i];
       if (herr.cert.anios.some(a => a[id]) && !confirm(`¿Quitar la columna “${n || 'sin nombre'}” con sus importes de todos los años?`)) return;
