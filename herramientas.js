@@ -486,6 +486,7 @@ function vDecretos() {
   const d = herr.dec, k = herr.carpeta, res = buscarDecretos();
   const hayAlgo = d.filas.length || k.archivos.length;
   return `
+    ${usaPersonal() ? '<p class="info-txt">Para subir carpetas o Excel y buscar adentro desde cualquier computadora, usá <a href="#/personal/decretos">Personal → Decretos</a>. Esta pantalla solo lee los archivos de esta computadora.</p>' : ''}
     <h3>Decretos escaneados (carpeta de Legislación)</h3>
     ${k.cargando ? '<p class="sub">Leyendo la carpeta…</p>' : k.archivos.length
       ? `<p class="sub">Carpeta <b>${esc(k.nombre)}</b>: ${k.archivos.length} archivos. Se lee en el momento, así que siempre está al día.
@@ -506,6 +507,8 @@ function vDecretos() {
       <div id="dec-res">${resultadosDecretos(res)}</div>` : ''}`;
 }
 function celdaEscaneo(f) {
+  const subido = archivoDeDecreto(f.decreto, f.anio);
+  if (subido) return botonOriginal(subido);
   if (!herr.carpeta.archivos.length) return '<small class="sub">Elegí la carpeta</small>';
   const a = archivosDeDecreto(f.decreto, f.anio);
   if (!a.length) return '<span class="rojo">No está</span>';

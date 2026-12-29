@@ -314,3 +314,10 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .borrador .acciones { margin-top: 0; }
 .borr-estado { min-height: 1.3em; }
 .info-txt .link { margin-top: 0; color: inherit; }
+
+/* ---- archivos subidos y buscador ---- */
+.persona-enc { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--azul-claro); padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; }
+.persona-enc .sub { margin: 0; }
+.hallazgo { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; margin-top: 10px; overflow-wrap: anywhere; }
+.hallazgo .chip { white-space: nowrap; }
+.hallazgo mark { background: #fff0a8; color: inherit; border-radius: 3px; padding: 0 1px; }

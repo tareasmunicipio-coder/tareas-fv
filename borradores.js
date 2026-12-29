@@ -181,6 +181,8 @@ function terminarHerr(tipo) {
 function limpiarHerramientas() {
   borr.pend.forEach(p => clearTimeout(p.t)); borr.pend.clear();
   herr.calc = nuevaCalc(); herr.cert = nuevaCert();
+  if (arch.subida) arch.subida.frenar = true;
+  Object.assign(arch, { elegidos: null, busqueda: { q: '', cargando: false }, verLista: false }); pers.decQ = '';
 }
 
 // ---------- "Sin terminar" ----------
@@ -268,7 +270,7 @@ async function guardarAjuste(clave, valor) {
 }
 
 // ---------- registro de movimientos (dirección y soporte) ----------
-const REG_TABLAS = { tareas: 'la tarea', notas: 'la nota', checklists: 'la checklist', checklist_items: 'el ítem', novedades: 'la novedad', perfiles: 'el usuario', ajustes: 'el ajuste', agentes: 'la ficha', decretos: 'el decreto', documentos: 'un documento' };
+const REG_TABLAS = { tareas: 'la tarea', notas: 'la nota', checklists: 'la checklist', checklist_items: 'el ítem', novedades: 'la novedad', perfiles: 'el usuario', ajustes: 'el ajuste', agentes: 'la ficha', decretos: 'el decreto', documentos: 'un documento', archivos: 'el archivo' };
 const REG_ACCIONES = { insert: 'creó', update: 'cambió', delete: 'borró' };
 const REG_AJUSTES = { mail_legislacion: 'mail de Legislación', ultimo_respaldo: 'última copia de seguridad' };
 const REG_PAGINA = 100;
@@ -280,6 +282,7 @@ function textoMovimiento(x) {
   if (x.tabla === 'agentes' || x.tabla === 'documentos') que = `${x.tabla === 'documentos' ? 'de la ficha ' : ''}del legajo ${x.clave}`;
   if (x.tabla === 'decretos') que = x.clave;
   if (x.tabla === 'ajustes') que = REG_AJUSTES[x.clave] || x.clave;
+  if (x.tabla === 'archivos' && x.accion === 'insert') return `subió el archivo ${que}`;
   return `${REG_ACCIONES[x.accion] || x.accion} ${REG_TABLAS[x.tabla] || x.tabla} ${que}`;
 }
 async function cargarRegistro(mas = false) {

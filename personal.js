@@ -10,7 +10,7 @@ const ESTADOS_AG = { activo: 'Activo', baja: 'Baja', jubilado: 'Jubilado', falle
 const PLANTAS = { '': '—', temporario: 'Temporario', permanente: 'Permanente' };
 const REPARTICIONES = { Ejecutivo: 'Ejecutivo (Municipalidad)', HCD: 'HCD (Concejo Deliberante)', Otra: 'Otra' };
 
-const pers = { cargado: false, cargando: null, error: '', agentes: [], porLegajo: new Map(), decretos: [], tab: 'agentes', q: '', decQ: '', anioNac: '', filtroSit: 'todos', docs: {}, historial: {}, importar: null };
+const pers = { cargado: false, cargando: null, error: '', archivos: null, agentes: [], porLegajo: new Map(), decretos: [], tab: 'agentes', q: '', decQ: '', anioNac: '', filtroSit: 'todos', docs: {}, historial: {}, importar: null };
 const usaPersonal = () => ['direccion', 'asigna', 'integrante'].includes(rol());
 
 // ---------- datos ----------
@@ -29,7 +29,9 @@ async function cargarPersonal(forzar = false) {
   if (pers.cargando) return pers.cargando;
   pers.cargando = (async () => {
     try {
-      const [ag, de] = await Promise.all([traerTodo('agentes', 'legajo'), traerTodo('decretos', 'anio')]);
+      // Los archivos van aparte: si todavía no se corrió archivos.sql, el resto de Personal sigue andando.
+      const [ag, de, ar] = await Promise.all([traerTodo('agentes', 'legajo'), traerTodo('decretos', 'anio'), traerTodo('archivos', 'id').catch(() => null)]);
+      pers.archivos = ar;
       pers.agentes = ag.map(a => ({ ...a, _busca: norm(`${a.legajo} ${a.apellido_nombre} ${a.dni} ${a.cuil}`) }));
       pers.porLegajo = new Map(pers.agentes.map(a => [a.legajo, a]));
       pers.decretos = de.map(d => ({ ...d, _busca: norm(`${d.numero}/${d.anio} ${d.organismo} ${d.tipo} ${d.texto} ${d.legajos.join(' ')}`) }));
@@ -100,7 +102,8 @@ function pintarResultadosGlobal(q, input) {
   caja.innerHTML = res.length ? res.map((r, i) => r.tipo === 'agente'
     ? `<a href="#/personal/agente/${r.a.legajo}" class="${i === 0 ? 'primero' : ''}"><b>${esc(r.a.apellido_nombre)}</b><small>Legajo ${r.a.legajo}${r.a.dni ? ` · DNI ${esc(r.a.dni)}` : ''} · ${ESTADOS_AG[r.a.estado]}</small></a>`
     : `<a href="#/personal/decretos" data-a="ver-decreto" data-q="${r.d.numero}/${r.d.anio}" class="${i === 0 ? 'primero' : ''}"><b>Decreto ${r.d.numero}/${r.d.anio}</b><small>${esc(r.d.organismo)} · ${esc(r.d.texto.slice(0, 70))}</small></a>`).join('')
-    : '<p class="sub">Sin resultados.</p>';
+    : '<p class="sub">Sin resultados en las fichas.</p>';
+  if (pers.archivos) caja.innerHTML += `<a href="#/personal/decretos" data-a="ver-decreto" data-q="${esc(q)}"><b>Buscar “${esc(q)}” en decretos y archivos</b></a>`;
 }
 
 // ---------- vistas ----------
@@ -261,11 +264,21 @@ function vDecretosReg() {
   if (q) {
     const m = pers.decQ.replace(/\s/g, '').match(/^(\d{1,6})\/(\d{2,4})$/);
     lista = m ? lista.filter(d => d.numero === m[1].replace(/^0+(?=\d)/, '') && d.anio === Number(anioCompleto(m[2])))
-      : lista.filter(d => q.split(' ').every(p => d._busca.includes(p)));
+      : lista.filter(d => q.replace(/\b(LEGAJO|LEG|DNI)\b\.?/g, '').split(' ').filter(Boolean).every(p => d._busca.includes(p)));
+  }
+  if (pers.decQ.trim() && arch.busqueda.q !== pers.decQ) buscarTodo(pers.decQ);
+  // Con una persona identificada, también entran los decretos del control que tienen su legajo.
+  if (q && arch.busqueda.q === pers.decQ && arch.busqueda.personas?.length === 1) {
+    const l = arch.busqueda.personas[0].legajo, estan = new Set(lista.map(d => d.id));
+    if (l) lista = [...lista, ...pers.decretos.filter(d => d.legajos.includes(l) && !estan.has(d.id))];
   }
   return `${encabezadoPers('Decretos', '<button class="btn" data-a="nuevo-decreto">+ Cargar decreto</button>')}
-    <p class="sub">Control de los decretos que ingresan. Al cargar uno, se vinculan solos a la ficha de cada legajo y se crean las novedades para el SAP.</p>
-    <input type="search" data-a="dec-q" value="${esc(pers.decQ)}" placeholder="Buscar: 1859/25, legajo, nombre, tipo…" aria-label="Buscar decretos" class="buscador">
+    <input type="search" data-a="dec-q" value="${esc(pers.decQ)}" placeholder="Legajo, nombre, DNI o decreto (1859/25)" aria-label="Buscar en decretos y archivos" class="buscador">
+    <p class="sub">Escribí un dato y apretá Enter. Busca en el control de decretos y adentro de los archivos subidos.</p>
+    ${q ? `<section class="bloque">${htmlResultados()}</section>` : vSubirArchivos()}
+    ${q && arch.subida && !arch.subida.fin ? '<p class="sub">La subida de archivos sigue en marcha.</p>' : ''}
+    <h2>Control de decretos${q ? ` (${lista.length})` : ''}</h2>
+    <p class="sub">Al cargar un decreto, se vincula solo a la ficha de cada legajo y se crean las novedades para el SAP.</p>
     ${lista.length ? `<div class="tabla-wrap"><table class="tabla">
       <thead><tr><th>Decreto</th><th>Fecha</th><th>Detalle</th><th>Legajos</th><th>Escaneado</th><th></th></tr></thead>
       <tbody>${lista.slice(0, 150).map(d => `<tr><td><b>${d.numero}/${d.anio}</b><br><small>${d.organismo}${d.tipo ? ' · ' + esc(NOV_TIPOS[d.tipo] || d.tipo) : ''}</small></td>

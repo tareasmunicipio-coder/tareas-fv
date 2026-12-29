@@ -17,6 +17,10 @@ Igual que el paso 1, con `supabase/personal.sql`. Crea las fichas de agentes, el
 ## 1d. Activar borradores y registro
 Igual que el paso 1, con `supabase/borradores-y-registro.sql`, después de los tres anteriores. Hace que lo que queda a medio escribir se guarde solo (cada persona ve únicamente lo suyo), que quede registrado quién hizo qué en todo el sistema (pantalla **Registro**, para dirección y soporte) y que el mail de Legislación y la fecha del último respaldo sean los mismos para todo el equipo. Si no se corre, la web funciona igual pero sin borradores.
 
+## 1e. Activar la subida de carpetas y archivos
+Igual que el paso 1, con `supabase/archivos.sql`, después de `borradores-y-registro.sql`. En **Personal → Decretos** se pueden subir carpetas, Excel, PDF, escaneos, fotos y Word, y buscar adentro por legajo, nombre, DNI o decreto. La lectura se hace en la computadora de quien sube; lo leído queda en Supabase, y los originales en un depósito privado (`decretos`).
+**Guarda datos personales:** no subir archivos reales hasta tener la autorización escrita del municipio. El plan gratuito da 1 GB para originales y 500 MB para la base.
+
 ## 2. Cerrar el registro libre
 Supabase → **Authentication** → **Sign In / Providers** (o **Settings**):
 - Desactivar **Allow new users to sign up**.
