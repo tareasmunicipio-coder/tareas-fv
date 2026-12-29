@@ -775,11 +775,46 @@ function sumarMeses(a, k) {
   const n = (a.meses?.[k] || []).map(aNumero);
   a[k] = !conPlanilla(a, k) ? '' : n.some(Number.isNaN) ? 'revisar' : pesos(Math.round(n.reduce((t, x) => t + x, 0) * 100) / 100);
 }
+// Bonificaciones que son un porcentaje del básico. Por año y columna: a.porc[k] = { pct, desde } (desde: mes 0 a 11)
+// y a.aMano[k][mes] marca lo que se escribió a mano, que no se vuelve a calcular.
+const esBonif = k => k === 'dif' || /^x\d+$/.test(k);
+const leerPct = v => { const n = aNumero(String(v ?? '').replace('%', '')); return n > 0 ? n : 0; };
+function calcularPorc(a, k) {
+  const pct = leerPct(a.porc?.[k]?.pct), desde = a.porc?.[k]?.desde || 0, habia = conPlanilla(a, k);
+  a.meses = a.meses || {}; a.meses[k] = a.meses[k] || Array(12).fill('');
+  for (let m = 0; m < 12; m++) {
+    if (a.aMano?.[k]?.[m]) continue;
+    const base = aNumero(a.meses.basico?.[m]);
+    a.meses[k][m] = pct && m >= desde && base > 0 ? pesos(Math.round(base * pct) / 100) : '';
+    const el = celdaMes(k, m); if (el) el.value = a.meses[k][m];
+  }
+  if (habia || conPlanilla(a, k)) sumarMeses(a, k);
+}
+function cambiarPorc(a, k, cambio) {
+  const antes = a.porc?.[k], nuevo = { pct: '', desde: 0, ...antes, ...cambio };
+  if (cambio.pct !== undefined && cambio.pct.trim() && !leerPct(cambio.pct)) { toast('Escribí el porcentaje en números, por ejemplo 30'); return; }
+  // Lo que ya estaba cargado antes de poner el porcentaje se respeta.
+  if (!leerPct(antes?.pct) && leerPct(nuevo.pct)) {
+    a.aMano = a.aMano || {}; a.aMano[k] = {};
+    (a.meses?.[k] || []).forEach((v, m) => { if (String(v || '').trim()) a.aMano[k][m] = true; });
+    if (!conPlanilla(a, k) && a[k]) toast(`El total de ${a.anio} que estaba a mano (${a[k]}) pasa a calcularse por mes.`);
+    else if (Object.keys(a.aMano[k]).length) toast('Los meses que ya tenían importe no se cambiaron. Para calcularlos, tocá ↻.');
+  }
+  a.porc = { ...a.porc, [k]: nuevo };
+  calcularPorc(a, k);
+}
+function filasPorc(a, cols) {
+  if (!cols.length) return '';
+  const fila = (t, f) => `<tr class="porc"><th scope="row">${t}</th>${cols.map(([k, n]) => `<td>${esBonif(k) ? f(k, n, a.porc?.[k] || {}) : ''}</td>`).join('')}</tr>`;
+  return fila('% del básico', (k, n, p) => `<input data-h="plan-pct" data-k="${k}" value="${esc(p.pct || '')}" placeholder="ej. 30" inputmode="decimal" aria-label="Porcentaje del básico, ${esc(n)}">`)
+    + fila('Desde', (k, n, p) => leerPct(p.pct) ? `<select data-h="plan-desde" data-k="${k}" aria-label="Desde qué mes, ${esc(n)}">${MESES.map((m, j) => `<option value="${j}" ${(p.desde || 0) === j ? 'selected' : ''}>${m}</option>`).join('')}</select>
+      <div class="porc-ac"><button type="button" class="link" data-h="plan-recalcular" data-k="${k}" title="Volver a calcular todos los meses, también los escritos a mano" aria-label="Volver a calcular ${esc(n)}">↻</button>${herr.planAnio < herr.cert.anios.length - 1 ? `<button type="button" class="link" data-h="plan-siguientes" data-k="${k}">Usar en los años siguientes</button>` : ''}</div>` : '');
+}
 const totalPlanilla = (a, k) => a[k] === 'revisar' ? '<span class="rojo">revisar</span>' : a[k] ? esc(a[k]) : '—';
 function vPlanilla() {
   const c = herr.cert, a = anioPlanilla(), i = herr.planAnio, cols = columnasCert(), t = totalesAnio(a);
   return `
-    <p class="sub">Escribí lo de cada mes. Abajo se suma solo y el total pasa a la certificación. Con <b>Enter</b> bajás al mes siguiente, y podés pegar una columna copiada de Excel.</p>
+    <p class="sub">Escribí lo de cada mes. Abajo se suma solo y el total pasa a la certificación. Con <b>Enter</b> bajás al mes siguiente, y podés pegar una columna copiada de Excel. Si la bonificación es un porcentaje del básico, poné el % y se calcula sola; si en un mes el recibo dice otra cosa, corregilo a mano.</p>
     <label>Apellido y nombres<input data-h="cert" data-k="nombre" value="${esc(c.nombre)}" placeholder="PÉREZ, JUAN"></label>
     <div class="tabs anios">${c.anios.map((x, j) => `<button type="button" class="tab ${j === i ? 'act' : ''}" data-h="plan-anio" data-i="${j}">${esc(x.anio) || 'Sin año'}</button>`).join('')}</div>
     <div class="acciones fila"><span class="sub">Cargar años:</span>
@@ -790,7 +825,7 @@ function vPlanilla() {
     ${editorExtras()}
     <div class="tabla-wrap"><table class="tabla tabla-form planilla">
       <thead><tr><th>Mes</th>${cols.map(([, n]) => `<th>${esc(n)}</th>`).join('')}</tr></thead>
-      <tbody>${MESES.map((m, j) => `<tr><th scope="row">${m[0].toUpperCase()}${m.slice(1)}</th>${cols.map(([k, n]) => `<td><input data-h="mes" data-i="${i}" data-k="${k}" data-m="${j}" value="${esc(a.meses?.[k]?.[j] || '')}" inputmode="decimal" aria-label="${esc(n)}, ${m}"></td>`).join('')}</tr>`).join('')}</tbody>
+      <tbody>${filasPorc(a, cols)}${MESES.map((m, j) => `<tr><th scope="row">${m[0].toUpperCase()}${m.slice(1)}</th>${cols.map(([k, n]) => `<td><input data-h="mes" data-i="${i}" data-k="${k}" data-m="${j}" value="${esc(a.meses?.[k]?.[j] || '')}" inputmode="decimal" aria-label="${esc(n)}, ${m}"></td>`).join('')}</tr>`).join('')}</tbody>
       <tfoot><tr><th scope="row">Total ${esc(a.anio)}</th>${cols.map(([k]) => `<td class="num"><b id="plan-t-${k}">${totalPlanilla(a, k)}</b></td>`).join('')}</tr></tfoot>
     </table></div>
     <p>I.P.S. del año (${esc(a.pct)}%): <b id="plan-ips">${t.invalido ? 'revisar' : pesos(t.ips)}</b></p>
@@ -802,6 +837,12 @@ function escribirMes(i, k, m, valor) {
   if (!conPlanilla(a, k) && a[k] && String(valor).trim()) toast(`El total de ${a.anio} que estaba a mano (${a[k]}) pasa a ser la suma de los meses.`);
   a.meses = a.meses || {}; a.meses[k] = a.meses[k] || Array(12).fill('');
   a.meses[k][m] = valor; sumarMeses(a, k);
+  if (leerPct(a.porc?.[k]?.pct)) { a.aMano = a.aMano || {}; a.aMano[k] = { ...a.aMano[k], [m]: true }; }
+  if (k === 'basico') columnasCert().forEach(([c]) => {
+    if (!leerPct(a.porc?.[c]?.pct)) return;
+    calcularPorc(a, c);
+    const tot = document.getElementById(`plan-t-${c}`); if (tot) tot.innerHTML = totalPlanilla(a, c);
+  });
   const t = totalesAnio(a), el = document.getElementById(`plan-t-${k}`), ips = $('#plan-ips');
   if (el) el.innerHTML = totalPlanilla(a, k);
   if (ips) ips.textContent = t.invalido ? 'revisar' : pesos(t.ips);
@@ -1085,12 +1126,23 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'plan-anio': herr.planAnio = i; break;
+    case 'plan-recalcular': {
+      const a = anioPlanilla();
+      if (Object.keys(a.aMano?.[k] || {}).length && !confirm('¿Volver a calcular todos los meses de esta columna? Se reemplaza lo escrito a mano.')) return;
+      if (a.aMano) delete a.aMano[k];
+      calcularPorc(a, k); break;
+    }
+    case 'plan-siguientes': {
+      const { pct } = anioPlanilla().porc[k], sig = herr.cert.anios.slice(herr.planAnio + 1);
+      sig.forEach(a => cambiarPorc(a, k, { pct, desde: 0 }));
+      toast(`${pct.replace('%', '')}% puesto en ${sig.length} año${sig.length > 1 ? 's' : ''}, desde enero`); break;
+    }
     case 'plan-excel': await descargarPlanilla(); return;
     case 'extra-agregar': herr.cert.extras.push({ id: `x${Math.max(0, ...herr.cert.extras.map(x => Number(x.id.slice(1)))) + 1}`, nombre: '' }); break;
     case 'extra-quitar': {
       const { id, nombre: n } = herr.cert.extras[i];
       if (herr.cert.anios.some(a => a[id]) && !confirm(`¿Quitar la columna “${n || 'sin nombre'}” con sus importes de todos los años?`)) return;
-      herr.cert.extras.splice(i, 1); herr.cert.anios.forEach(a => { delete a[id]; if (a.meses) delete a.meses[id]; }); break;
+      herr.cert.extras.splice(i, 1); herr.cert.anios.forEach(a => { delete a[id]; ['meses', 'porc', 'aMano'].forEach(x => { if (a[x]) delete a[x][id]; }); }); break;
     }
     case 'cese-word': b.disabled = true; await descargarCese(); b.disabled = false; return;
     case 'cese-limpiar': if (!confirm('¿Borrar todos los datos del certificado?')) return; terminarHerr('cese'); herr.cese = nuevoCese(); break;
@@ -1137,6 +1189,7 @@ document.addEventListener('change', async e => {
   if (h === 'calc-puros') { herr.calc.purosManual = el.checked; refrescarCalc(); return; }
   if (h === 'calc-per' && el.type === 'checkbox') { herr.calc.periodos[Number(el.dataset.i)].sim = el.checked; refrescarCalc(); return; }
   if ((h === 'calc' && ['nac', 'ingreso', 'cese'].includes(el.dataset.k)) || h === 'calc-corte') { autocompletarCalc(); mostrarAutocompletado(); return; }
+  if (h === 'plan-pct' || h === 'plan-desde') { cambiarPorc(anioPlanilla(), el.dataset.k, h === 'plan-pct' ? { pct: el.value } : { desde: Number(el.value) }); setTimeout(renderConFoco, 0); return; }
   if (h === 'cert-lista' && el.dataset.l === 'extras') { setTimeout(() => { if (!document.activeElement?.dataset?.h) render(); else renderConFoco(); }, 0); return; }   // el nombre pasa al título de la columna
   if (h === 'dec-sel') { el.checked ? herr.dec.sel.add(el.dataset.k) : herr.dec.sel.delete(el.dataset.k); return; }
   if (h === 'carpeta-input') {

@@ -331,3 +331,7 @@ h2.plazo-60-txt { --plazo: #a77600; } h2.plazo-180-txt { --plazo: #1f5fa8; } h2.
 .tabla-form input[readonly] { background: var(--azul-claro); }
 .extras { margin: 4px 0 8px; }
 .tabla-form td input:not(.corto):not([type="checkbox"]):not([type="date"]) { min-width: 112px; }
+.planilla .porc td, .planilla .porc th { background: var(--azul-claro); vertical-align: top; }
+.planilla .porc select { min-width: 105px; padding: 6px; }
+.porc-ac { display: flex; gap: 8px; align-items: center; }
+.porc-ac .link { margin-top: 4px; font-size: .78rem; text-align: left; }
