@@ -54,6 +54,9 @@ const SUBMENUS = {
   herramientas: { get tabs() { return HERR_TABS; }, actual: () => herr.tab },
 };
 
+// Si no se tocó la flechita, se despliega sola al estar en una de sus opciones.
+const subAbierta = (id, adentro) => ui.abiertos[`hijas-${id}`] ?? adentro;
+
 function vacio() { return { users: [], tareas: [], notas: [], checklists: [], novedades: [], borradores: null, ajustes: null }; }
 
 const me = () => db.users.find(u => u.id === sesion?.user?.id);
@@ -193,7 +196,14 @@ function render() {
       // Las secciones con submenú lo despliegan debajo (en la computadora; en el celular van arriba de la página).
       const abierto = r === id ? ui.abiertos[id] !== false : !!ui.abiertos[id];
       return `<div class="nav-grupo">${a}<button class="nav-flecha" data-a="sub-toggle" data-id="${id}" aria-expanded="${abierto}" aria-label="${abierto ? 'Ocultar' : 'Mostrar'} opciones de ${t}">${abierto ? '▴' : '▾'}</button></div>
-        <div class="nav-sub" ${abierto ? '' : 'hidden'}>${sm.tabs.map(([hid, , hi, hc]) => `<a href="#/${id}/${hid}" class="${r === id && sm.actual() === hid ? 'act' : ''}"><span class="ico">${hi}</span><span>${hc}</span></a>`).join('')}</div>`;
+        <div class="nav-sub" ${abierto ? '' : 'hidden'}>${sm.tabs.filter(t => !t[4]).map(tab => {
+          const enlace = ([hid, , hi, hc]) => `<a href="#/${id}/${hid}" class="${r === id && sm.actual() === hid ? 'act' : ''}"><span class="ico">${hi}</span><span>${hc}</span></a>`;
+          const hijas = sm.tabs.filter(t => t[4] === tab[0]);
+          if (!hijas.length) return enlace(tab);
+          const ab = subAbierta(tab[0], r === id && [tab, ...hijas].some(t => t[0] === sm.actual()));
+          return `<div class="nav-grupo">${enlace(tab)}<button class="nav-flecha" data-a="sub-hijas" data-id="${tab[0]}" data-v="${ab}" aria-expanded="${ab}" aria-label="${ab ? 'Ocultar' : 'Mostrar'} opciones de ${tab[3]}">${ab ? '▴' : '▾'}</button></div>
+            <div class="nav-sub" ${ab ? '' : 'hidden'}>${hijas.map(enlace).join('')}</div>`;
+        }).join('')}</div>`;
     }).join('')}
       ${links.some(([id]) => !MOVIL_PRINCIPALES.includes(id)) ? `<button class="nav-mas ${links.some(([id]) => id === r && !MOVIL_PRINCIPALES.includes(id)) ? 'act' : ''}" data-a="mas-movil" aria-expanded="${!!ui.masMovil}"><span class="ico">⋯</span><span>Más</span></button>` : ''}
     </nav>
@@ -754,6 +764,7 @@ document.addEventListener('click', async e => {
     case 'editar-persona': formPersona(db.users.find(u => u.id === id)); return;
     case 'mas-movil': ui.masMovil = !ui.masMovil; render(); return;
     case 'cerrar-mas': ui.masMovil = false; return;
+    case 'sub-hijas': ui.abiertos[`hijas-${id}`] = b.dataset.v !== 'true'; render(); return;
     case 'sub-toggle': {
       const enSeccion = ruta().split('/')[0] === id;
       const abierto = enSeccion ? ui.abiertos[id] !== false : !!ui.abiertos[id];

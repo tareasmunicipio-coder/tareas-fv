@@ -4,8 +4,9 @@
    no se suben a ningún servidor ni se guardan en la base. Lo que se escribe en la
    calculadora y en la certificación sí se guarda, como borrador (borradores.js). */
 
-// [dirección, título, ícono, nombre corto para el menú]
-const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['cese', 'Certificado de cese', '⊟', 'Cese'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
+// [dirección, título, ícono, nombre corto para el menú, de cuál depende]
+// Las que dependen de otra se despliegan con la flechita de esa opción.
+const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['cese', 'Certificado de cese', '⊟', 'Certificado de cese', 'certificacion'], ['borradores', 'Borradores de certificaciones', '✎', 'Borradores', 'certificacion'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const REP_MUNI = 'Municipalidad de Florencio Varela (Ejecutivo)';
 const REP_HCD = 'Honorable Concejo Deliberante de Florencio Varela (HCD)';
@@ -762,6 +763,13 @@ function vCese() {
     ${campo('Iniciales de quien lo hizo (sello escalera)', 'iniciales', 'maxlength="10"')}
     <div class="acciones"><button class="btn" data-h="cese-word">Descargar Word</button><button class="btn-sec" data-h="cese-limpiar">Empezar de nuevo</button></div>`;
 }
+// Certificaciones de servicios y de cese que quedaron a medio hacer.
+function vBorradoresCert() {
+  if (!db.borradores) return '<p class="alerta-txt">Los borradores todavía no están activados en la base de datos. Soporte tiene que correr <b>supabase/borradores-y-registro.sql</b> en Supabase.</p>';
+  if (borr.pend.size) guardarPendientes().then(() => { if (ruta() === 'herramientas/borradores') render(); });   // lo recién escrito también aparece
+  return `<p class="sub">Lo que escribís en una certificación se guarda solo acá hasta que la termines. Cada persona ve únicamente los suyos.</p>
+    ${listaBorradores(b => /^(certificacion|cese):/.test(b.clave), 'Para terminar') || '<p class="vacio">No hay certificaciones a medio hacer.</p>'}`;
+}
 function avisoCese() {
   const c = herr.cese;
   if (esFallecimiento(c)) return 'Por fallecimiento va solo la palabra “FALLECIMIENTO”: el decreto no se consigna.';
@@ -898,11 +906,11 @@ function vRespaldo() {
 // como submenú debajo de "Herramientas" en el menú lateral.
 // =====================================================================
 function vHerramientas() {
-  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, cese: vCese, padrones: vPadrones, respaldo: vRespaldo };
+  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, cese: vCese, borradores: vBorradoresCert, padrones: vPadrones, respaldo: vRespaldo };
   const actual = HERR_TABS.find(([id]) => id === herr.tab);
   const borrTipo = { calculadora: 'calculo', certificacion: 'certificacion', cese: 'cese' }[herr.tab];
   return `
-    <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.${db.borradores && borrTipo ? ' Lo que escribas se guarda solo como borrador, que ves únicamente vos.' : ''}</p></div></div>
+    <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1>${herr.tab === 'borradores' ? '' : `<p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.${db.borradores && borrTipo ? ' Lo que escribas se guarda solo como borrador, que ves únicamente vos.' : ''}</p>`}</div></div>
     <div class="tabs solo-movil">${HERR_TABS.map(([id, t]) => `<a class="tab ${herr.tab === id ? 'act' : ''}" href="#/herramientas/${id}">${t}</a>`).join('')}</div>
     ${borrTipo ? borradoresHerr(borrTipo) : ''}
     <section class="bloque herramienta form">${vistas[herr.tab]()}</section>`;
