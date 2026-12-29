@@ -648,11 +648,11 @@ function htmlCertificacion() {
     ${bonif ? `<p>${linea} Cabe mencionar que ${agente} percibió bonificaciones las cuales se encuentran detalladas en Diferencia de Haber Básico y estuvieron sujetas a descuentos previsionales:</p>${bonif}` : ''}
     ${desc}
     <p>${linea} Se extiende la presente en la ciudad de Florencio Varela, partido del mismo nombre al día ${f ? z(f.d) : '__'} del mes de ${f ? MESES[f.m - 1] : '______'} del año ${f ? f.y : '____'}. ${linea}</p>
-    <table class="firmas"><colgroup><col style="width:17mm"><col style="width:6mm"><col><col style="width:5mm"><col><col style="width:5mm"><col></colgroup>
+    <table class="firmas"><colgroup><col style="width:10.3mm"><col style="width:6mm"><col><col style="width:5mm"><col><col style="width:5mm"><col></colgroup>
       <tr><td class="esc esc-1"><b>${SELLO_ESCALERA.join('<br>')}</b></td><td colspan="6"></td></tr>
       <tr><td class="esc">${esc(inicialesCert())}</td><td colspan="6"></td></tr>
-      <tr><td class="esc"></td><td colspan="6"></td></tr>
-      <tr><td class="esc"></td><td colspan="6"></td></tr>
+      <tr><td class="esc esc-3"></td><td colspan="6"></td></tr>
+      <tr><td class="esc esc-3"></td><td colspan="6"></td></tr>
       <tr><td></td><td></td><td class="firma">CONTADURÍA</td><td></td><td class="firma">GOBIERNO</td><td></td><td class="firma">INTENDENCIA</td></tr>
     </table>`;
 }
@@ -667,7 +667,7 @@ function imprimirCertificacion() {
     .franja{display:block;width:210mm;height:8.6mm}.logos{display:block;width:178mm;margin:5mm auto 6mm}
     table.papel>tbody>tr>td.cuerpo{padding:0 2cm}table.papel>tfoot>tr>td.pie{height:15mm}
     .cuerpo tr,.cuerpo li{break-inside:avoid}.cuerpo td,.cuerpo th{font-size:10pt;text-align:center}.cuerpo td+td{text-align:right}
-    table.firmas{margin-top:12mm;table-layout:fixed;break-inside:avoid}.cuerpo table.firmas td{border:0;padding:1mm 0;text-align:center;vertical-align:top;font-size:9pt}.cuerpo table.firmas td.esc{border:1.5px solid #000;height:10.5mm;vertical-align:middle;box-sizing:border-box}.cuerpo table.firmas td.esc-1{font-size:6pt;height:15mm}.cuerpo table.firmas td.firma{border-top:1px solid #000}`);
+    table.firmas{margin-top:12mm;table-layout:fixed;break-inside:avoid}.cuerpo table.firmas td{border:0;padding:1mm 0;text-align:center;vertical-align:top;font-size:9pt}.cuerpo table.firmas td.esc{border:1.5px solid #000;height:10.6mm;padding:0;font-family:Calibri,Carlito,Arial,sans-serif;font-size:10pt;line-height:1.15;vertical-align:middle;box-sizing:border-box}.cuerpo table.firmas td.esc-1{font-size:5pt;height:11.5mm}.cuerpo table.firmas td.esc-3{height:7.6mm}.cuerpo table.firmas td.firma{border-top:1px solid #000}`);
 }
 const DOCX_URL = 'https://cdn.jsdelivr.net/npm/docx@9.22.0/dist/index.iife.js';
 // Word verdadero (.docx): el membrete va en el encabezado, así sale en todas las hojas y no se mueve al editar.
@@ -690,8 +690,8 @@ async function armarWord() {
   const periodo = (titulo, x) => par([t(titulo, { bold: true }), new D.TextRun({ text: `DESDE: ${fechaTexto(x.desde)} – HASTA: ${fechaTexto(x.hasta)}.`, break: 1 })], { indent: { left: 567 }, keepLines: true });
   const bonif = c.bonif.filter(b => b.nombre), desc = c.desc.filter(d => d.pct && (d.desde || d.hasta)), quien = c.nombre.trim().toUpperCase();
   // Sello escalera a la izquierda y, al lado, las tres firmas sobre su línea.
-  const anchos = [964, 340, 2590, 282, 2590, 282, 2590], linea = { style: D.BorderStyle.SINGLE, size: 8, color: '000000' }, sinBordes = { top: nada, bottom: nada, left: nada, right: nada };
-  const casilla = (children, ancho, borders, verticalAlign = D.VerticalAlign.CENTER) => new D.TableCell({ width: { size: ancho, type: D.WidthType.DXA }, margins: { top: 30, bottom: 30, left: 20, right: 20 }, borders, verticalAlign, children });
+  const anchos = [583, 341, 2718, 280, 2718, 280, 2718], linea = { style: D.BorderStyle.SINGLE, size: 12, color: '000000' }, sinBordes = { top: nada, bottom: nada, left: nada, right: nada };
+  const casilla = (children, ancho, borders, verticalAlign = D.VerticalAlign.CENTER) => new D.TableCell({ width: { size: ancho, type: D.WidthType.DXA }, margins: { top: 0, bottom: 0, left: 0, right: 0 }, borders, verticalAlign, children });
   const doc = new D.Document({
     title: 'Certificación de Servicios', creator: 'Municipalidad de Florencio Varela',
     styles: { default: { document: { run: { font: 'Arial', size: 22 } }, title: { run: { font: 'Arial', size: 28, bold: true, underline: {} }, paragraph: { alignment: D.AlignmentType.CENTER, spacing: { before: 0, after: 240 }, keepNext: true } } } },
@@ -717,11 +717,11 @@ async function armarWord() {
         // El cierre y las firmas van siempre en la misma hoja.
         par([t(`${G} Se extiende la presente en la ciudad de Florencio Varela, partido del mismo nombre al día ${f ? z(f.d) : '__'} del mes de ${f ? MESES[f.m - 1] : '______'} del año ${f ? f.y : '____'}. ${G}`)], { keepNext: true, keepLines: true, spacing: { after: 700 } }),
         tabla(anchos, [
-          ...[SELLO_ESCALERA, [inicialesCert()], [''], ['']].map((textos, i) => new D.TableRow({ cantSplit: true, height: { value: i ? 600 : 850, rule: D.HeightRule.ATLEAST }, children: [
-            casilla([new D.Paragraph({ alignment: D.AlignmentType.CENTER, keepNext: true, children: textos.map((x, k) => t(x, { size: i ? 18 : 12, bold: i ? undefined : true, break: k ? 1 : undefined })) })], anchos[0], { top: linea, bottom: linea, left: linea, right: linea }),
+          ...[SELLO_ESCALERA, [inicialesCert()], [''], ['']].map((textos, i) => new D.TableRow({ cantSplit: true, height: { value: [650, 600, 430, 430][i], rule: D.HeightRule.EXACT }, children: [
+            casilla([new D.Paragraph({ alignment: D.AlignmentType.CENTER, keepNext: true, children: textos.map((x, k) => t(x, { font: 'Calibri', size: i ? 20 : 10, bold: i ? undefined : true, break: k ? 1 : undefined })) })], anchos[0], { top: linea, bottom: linea, left: linea, right: linea }),
             ...anchos.slice(1).map(a => casilla([new D.Paragraph({ keepNext: true, children: [] })], a, sinBordes))] })),
-          new D.TableRow({ cantSplit: true, children: ['', '', 'CONTADURÍA', '', 'GOBIERNO', '', 'INTENDENCIA'].map((x, i) => casilla([new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: x ? [t(x, { size: 18 })] : [] })], anchos[i],
-            { ...sinBordes, ...(x || !i ? { top: linea } : {}) }, D.VerticalAlign.TOP)) }),
+          new D.TableRow({ cantSplit: true, children: ['', '', 'CONTADURÍA', '', 'GOBIERNO', '', 'INTENDENCIA'].map((x, i) => casilla([new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 30 }, children: x ? [t(x, { size: 18 })] : [] })], anchos[i],
+            { ...sinBordes, ...(x ? { top: { ...linea, size: 6 } } : !i ? { top: linea } : {}) }, D.VerticalAlign.TOP)) }),
         ], false),
         new D.Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: D.LineRuleType.EXACT }, children: [] }),
       ],
