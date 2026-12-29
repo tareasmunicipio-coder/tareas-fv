@@ -5,7 +5,7 @@
    calculadora y en la certificación sí se guarda, como borrador (borradores.js). */
 
 // [dirección, título, ícono, nombre corto para el menú]
-const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
+const HERR_TABS = [['calculadora', 'Calculadora de servicios', '∑', 'Calculadora'], ['decretos', 'Buscador de decretos', '⌕', 'Decretos'], ['certificacion', 'Certificación año por año', '▤', 'Certificación'], ['cese', 'Certificado de cese', '⊟', 'Cese'], ['padrones', 'Padrones por año', '☷', 'Padrones'], ['respaldo', 'Copias de seguridad', '⛁', 'Respaldos']];
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
 const REP_MUNI = 'Municipalidad de Florencio Varela (Ejecutivo)';
 const REP_HCD = 'Honorable Concejo Deliberante de Florencio Varela (HCD)';
@@ -16,6 +16,7 @@ const herr = {
   calc: nuevaCalc(),
   dec: { archivos: [], filas: [], q: '', sel: new Set() },
   cert: nuevaCert(),
+  cese: nuevoCese(),
   pad: { archivo: '', columnas: [], filas: [], q: '', filtro: 'todos' },
 };
 
@@ -65,6 +66,7 @@ function diaAnterior(iso) {
   const d = new Date(f.y, f.m - 1, f.d - 1);
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
 }
+function nuevoCese() { return { nombre: '', dni: '', legajo: '', decreto: '', fechaDecreto: '', haberes: '', causal: '', fecha: hoy() }; }
 function nuevaCert() {
   return {
     nombre: '', dni: '', codigo: '4037 - ', trato: 'Sr.', hasta: '', emision: hoy(),
@@ -617,7 +619,7 @@ function vCertificacion() {
 // Sello escalera: el recuadro con el nombre de la oficina y tres más abajo. El primero lleva las iniciales
 // de quien hizo la certificación; los otros quedan vacíos para las oficinas que siguen.
 const SELLO_ESCALERA = ['DIRECCIÓN', 'GENERAL', 'de', 'Delegación', 'Previsional'];
-const inicialesCert = () => herr.cert.iniciales ?? me().nombre.trim().toLowerCase().split(/\s+/).map(p => `${p[0]}.`).join('');
+const inicialesCert = () => inicialesDe(herr.cert);
 // Al emitirla o guardarla quedan fijas, para que no cambien si después la abre otra persona.
 function fijarIniciales() { herr.cert.iniciales = inicialesCert(); }
 function htmlCertificacion() {
@@ -736,12 +738,70 @@ async function descargarWord() {
   fijarIniciales();
   let blob;
   try { blob = await armarWord(); } catch (e) { toast(traducirError(e)); return; }
+  bajarArchivo(blob, `Certificacion ${c.nombre}`);
+  toast('Certificación descargada. Abrila con Word para revisarla.');
+}
+// =====================================================================
+// 3b. Certificado de cese ("Certificación de cesación de servicios")
+// Usa el Word original de la oficina como plantilla (plantillas/certificado-cese.docx) y solo
+// reemplaza los datos: el texto, la letra, el membrete y el sello salen tal cual.
+// =====================================================================
+const CAUSALES = { baja_renuncia: 'RENUNCIA', baja_jubilacion: 'JUBILACION', baja_fallecimiento: 'FALLECIMIENTO', baja_cesantia: 'CESANTIA' };
+const inicialesDe = o => o.iniciales ?? me().nombre.trim().toLowerCase().split(/\s+/).map(p => `${p[0]}.`).join('');
+const esFallecimiento = c => /FALLEC/.test(norm(c.causal));
+function vCese() {
+  const c = herr.cese, campo = (t, k, extra = '') => `<label>${t}<input data-h="cese" data-k="${k}" value="${esc(k === 'iniciales' ? inicialesDe(c) : c[k])}" ${extra}></label>`;
+  return `
+    <p class="sub">Sale con el formato original de la oficina. Si el legajo tiene ficha, al escribirlo se completan los datos que haya.</p>
+    <div class="dos">${campo('Legajo', 'legajo', 'inputmode="numeric"')}${campo('Apellido y nombres', 'nombre', 'placeholder="PÉREZ, JUAN"')}</div>
+    <div class="dos">${campo('DNI', 'dni', 'placeholder="26.843.468"')}${campo('Causal de baja', 'causal', 'list="causales" placeholder="RENUNCIA"')}</div>
+    <datalist id="causales">${Object.values(CAUSALES).map(x => `<option>${x}</option>`).join('')}</datalist>
+    <p class="info-txt" id="cese-aviso" ${avisoCese() ? '' : 'hidden'}>${avisoCese()}</p>
+    <div class="dos">${campo('Decreto N.º', 'decreto', 'placeholder="1300/10"')}${campo('Fecha del decreto', 'fechaDecreto', 'type="date"')}</div>
+    <div class="dos">${campo('Percibió haberes hasta el', 'haberes', 'type="date"')}${campo('Fecha del certificado', 'fecha', 'type="date"')}</div>
+    ${campo('Iniciales de quien lo hizo (sello escalera)', 'iniciales', 'maxlength="10"')}
+    <div class="acciones"><button class="btn" data-h="cese-word">Descargar Word</button><button class="btn-sec" data-h="cese-limpiar">Empezar de nuevo</button></div>`;
+}
+function avisoCese() {
+  const c = herr.cese;
+  if (esFallecimiento(c)) return 'Por fallecimiento va solo la palabra “FALLECIMIENTO”: el decreto no se consigna.';
+  if (/CESANT/.test(norm(c.causal))) return 'Por cesantía hay que acompañar copia auténtica de la resolución o el decreto.';
+  return '';
+}
+// Completa con la ficha lo que esté vacío. "Haberes hasta" se escribe a mano: puede no coincidir con la fecha de baja.
+function ceseDesdeFicha(a) {
+  const c = herr.cese, d = decretosDe(a.legajo).filter(x => x.tipo.startsWith('baja_')).pop();
+  const datos = { nombre: a.apellido_nombre, dni: a.dni, causal: CAUSALES[d?.tipo] || (a.estado === 'fallecido' ? 'FALLECIMIENTO' : a.estado === 'jubilado' ? 'JUBILACION' : ''),
+    decreto: d ? `${d.numero}/${String(d.anio).slice(-2)}` : '', fechaDecreto: d?.fecha || '' };
+  Object.entries(datos).forEach(([k, v]) => { if (!c[k] && v) c[k] = v; });
+}
+async function descargarCese() {
+  const c = herr.cese, fallecio = esFallecimiento(c);
+  const falta = [['nombre', 'apellido y nombres'], ['dni', 'DNI'], ['causal', 'causal de baja'], ...(fallecio ? [] : [['decreto', 'decreto'], ['fechaDecreto', 'fecha del decreto']]), ['haberes', 'haberes hasta'], ['fecha', 'fecha del certificado']].filter(([k]) => !c[k].trim()).map(x => x[1]);
+  if (falta.length) { toast(`Falta completar: ${falta.join(', ')}`); return; }
+  c.iniciales = inicialesDe(c);
+  const dni = soloDigitos(c.dni);
+  const datos = {
+    nombre: c.nombre.trim().toUpperCase(), dni: dni ? Number(dni).toLocaleString('es-AR') : c.dni, haberes: fechaTexto(c.haberes), fecha: fechaTexto(c.fecha), iniciales: c.iniciales,
+    causal: `${c.causal.trim().toUpperCase().replace(/[.\-\s]+$/, '')}.-`,
+    cese: fallecio ? 'FALLECIMIENTO' : `DECRETO Nº ${c.decreto.trim()} de fecha: ${fechaTexto(c.fechaDecreto)}`,
+  };
+  try {
+    await cargarScript(DOCX_URL);
+    const D = window.docx, r = await fetch('plantillas/certificado-cese.docx');
+    if (!r.ok) throw new Error('No se pudo cargar el modelo. Revisá la conexión.');
+    const blob = await D.patchDocument({ outputType: 'blob', data: await r.arrayBuffer(), keepOriginalStyles: true,
+      patches: Object.fromEntries(Object.entries(datos).map(([k, v]) => [k, { type: D.PatchType.PARAGRAPH, children: [new D.TextRun(v)] }])) });
+    bajarArchivo(blob, `Certificado de cese ${c.nombre}`);
+    toast('Certificado descargado. Abrilo con Word para revisarlo.');
+  } catch (e) { toast(traducirError(e)); }
+}
+function bajarArchivo(blob, nombreBase) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `Certificacion ${c.nombre.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()}.docx`;
+  a.download = `${nombreBase.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()}.docx`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast('Certificación descargada. Abrila con Word para revisarla.');
 }
 function refrescarIps(i) {
   const el = document.getElementById(`cert-ips-${i}`), a = herr.cert.anios[i];
@@ -838,9 +898,9 @@ function vRespaldo() {
 // como submenú debajo de "Herramientas" en el menú lateral.
 // =====================================================================
 function vHerramientas() {
-  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, padrones: vPadrones, respaldo: vRespaldo };
+  const vistas = { calculadora: vCalculadora, decretos: vDecretos, certificacion: vCertificacion, cese: vCese, padrones: vPadrones, respaldo: vRespaldo };
   const actual = HERR_TABS.find(([id]) => id === herr.tab);
-  const borrTipo = { calculadora: 'calculo', certificacion: 'certificacion' }[herr.tab];
+  const borrTipo = { calculadora: 'calculo', certificacion: 'certificacion', cese: 'cese' }[herr.tab];
   return `
     <div class="cabecera"><div><p class="eyebrow">Herramientas</p><h1>${actual[1]}</h1><p class="sub">Los archivos que abras acá se leen en esta computadora: no se suben ni se guardan en el sistema.${db.borradores && borrTipo ? ' Lo que escribas se guarda solo como borrador, que ves únicamente vos.' : ''}</p></div></div>
     <div class="tabs solo-movil">${HERR_TABS.map(([id, t]) => `<a class="tab ${herr.tab === id ? 'act' : ''}" href="#/herramientas/${id}">${t}</a>`).join('')}</div>
@@ -907,6 +967,8 @@ document.addEventListener('click', async e => {
       toast(`${h2 - d + 1} años listos para completar`);
       break;
     }
+    case 'cese-word': b.disabled = true; await descargarCese(); b.disabled = false; return;
+    case 'cese-limpiar': if (!confirm('¿Borrar todos los datos del certificado?')) return; terminarHerr('cese'); herr.cese = nuevoCese(); break;
     case 'cert-word': descargarWord(); return;
     case 'cert-imprimir': imprimirCertificacion(); return;
     case 'cert-limpiar': if (!confirm('¿Borrar todos los datos de la certificación?')) return; terminarHerr('certificacion'); herr.cert = nuevaCert(); break;
@@ -937,6 +999,7 @@ document.addEventListener('input', e => {
     refrescarCalc();
   }
   else if (h === 'cert') herr.cert[k] = valor;
+  else if (h === 'cese') { herr.cese[k] = valor; const av = $('#cese-aviso'); av.textContent = avisoCese(); av.hidden = !av.textContent; }
   else if (h === 'cert-anio') { herr.cert.anios[i][k] = valor; refrescarIps(i); }
   else if (h === 'cert-lista') herr.cert[el.dataset.l][i][k] = valor;
   else if (h === 'dec-q') herr.dec.q = valor;

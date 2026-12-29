@@ -152,7 +152,7 @@ function vFicha(legajo) {
   const dato = (t, v) => `<div><span>${t}</span><b>${v || '—'}</b></div>`;
   const herramientas = usaHerramientas();
   return `${encabezadoPers(esc(a.apellido_nombre), `<div class="fila">
-      ${herramientas ? `<button class="btn" data-a="ficha-calcular" data-id="${legajo}">Calcular jubilación</button><button class="btn-sec" data-a="ficha-certificar" data-id="${legajo}">Hacer certificación</button>` : ''}
+      ${herramientas ? `<button class="btn" data-a="ficha-calcular" data-id="${legajo}">Calcular jubilación</button><button class="btn-sec" data-a="ficha-certificar" data-id="${legajo}">Hacer certificación</button>${a.estado !== 'activo' || a.fecha_baja ? `<button class="btn-sec" data-a="ficha-cese" data-id="${legajo}">Certificado de cese</button>` : ''}` : ''}
       <button class="btn-sec" data-a="editar-agente" data-id="${legajo}">Editar</button></div>`)}
     <p class="sub">Legajo <b>${legajo}</b> · ${ESTADOS_AG[a.estado]}${a.fecha_baja ? ` desde ${fechaTexto(a.fecha_baja)}` : ''} · ${REPARTICIONES[a.reparticion] || a.reparticion}</p>
     <section class="bloque ficha">
@@ -618,6 +618,7 @@ document.addEventListener('click', async e => {
     case 'importar-ok': await ejecutarImportacion(b); return;
     case 'importar-cancelar': pers.importar = null; render(); return;
     case 'ficha-calcular': calcularDesdeFicha(id); return;
+    case 'ficha-cese': herr.cese = { ...nuevoCese(), legajo: id }; ceseDesdeFicha(pers.porLegajo.get(id)); location.hash = '#/herramientas/cese'; return;
     case 'ficha-certificar': certificarDesdeFicha(id); return;
     case 'guardar-en-ficha': b.disabled = true; await guardarEnFicha(b.dataset.v); b.disabled = false; return;
     case 'abrir-doc': abrirDocumento(id, b.dataset.l); return;
@@ -645,6 +646,10 @@ document.addEventListener('change', async e => {
     toast('Leyendo los Excel…');
     try { await prepararImportacion([...el.files]); } catch (err) { toast(err.message || 'No se pudo leer el archivo'); }
     render();
+  } else if (el.dataset?.h === 'cese' && el.dataset.k === 'legajo') {
+    if (!pers.cargado) await cargarPersonal();
+    const ag = pers.porLegajo.get(soloDigitos(el.value));
+    if (ag) { ceseDesdeFicha(ag); render(); revisarHerramientas(); toast('Datos traídos de la ficha'); }
   } else if (el.dataset?.h === 'calc' && el.dataset.k === 'legajo') {
     // En la calculadora: si el legajo tiene ficha, completa nombre, nacimiento e ingreso solos.
     const ag = pers.porLegajo.get(soloDigitos(el.value));

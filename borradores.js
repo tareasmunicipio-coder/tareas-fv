@@ -144,7 +144,7 @@ function conectarBorrador(f, b) {
 
 // ---------- calculadora y certificación ----------
 // Cada cálculo o certificación tiene su propio borrador, así se pueden dejar varios a medio hacer.
-const TIPOS_HERR = { calculo: { k: 'calc', nuevo: () => nuevaCalc() }, certificacion: { k: 'cert', nuevo: () => nuevaCert() } };
+const TIPOS_HERR = { calculo: { k: 'calc', nuevo: () => nuevaCalc() }, certificacion: { k: 'cert', nuevo: () => nuevaCert() }, cese: { k: 'cese', nuevo: () => nuevoCese() } };
 const idsHerr = new WeakMap();    // objeto → { clave, base: contenido ya guardado o inicial }
 const comoTexto = o => { const { mas, ...resto } = o; return JSON.stringify(resto); };
 function fichaHerr(tipo) {
@@ -166,7 +166,7 @@ function revisarHerramientas() {
 for (const ev of ['input', 'change', 'click']) {
   document.addEventListener(ev, e => {
     if (!db.borradores || !e.target.closest?.('[data-h]')) return;
-    fichaHerr('calculo'); fichaHerr('certificacion');
+    Object.keys(TIPOS_HERR).forEach(fichaHerr);
     setTimeout(revisarHerramientas, 0);
   }, true);
 }
@@ -180,13 +180,13 @@ function terminarHerr(tipo) {
 // Al salir, la próxima persona que use esta computadora no tiene que ver lo anterior.
 function limpiarHerramientas() {
   borr.pend.forEach(p => clearTimeout(p.t)); borr.pend.clear();
-  herr.calc = nuevaCalc(); herr.cert = nuevaCert();
+  herr.calc = nuevaCalc(); herr.cert = nuevaCert(); herr.cese = nuevoCese();
   if (arch.subida) arch.subida.frenar = true;
   Object.assign(arch, { elegidos: null, busqueda: { q: '', cargando: false }, verLista: false }); pers.decQ = '';
 }
 
 // ---------- "Sin terminar" ----------
-const BORR_TIPOS = { tarea: 'Tarea', nota: 'Nota', checklist: 'Checklist', novedad: 'Novedad de personal', agente: 'Ficha', decreto: 'Decreto', calculo: 'Cálculo de servicios', certificacion: 'Certificación de servicios' };
+const BORR_TIPOS = { tarea: 'Tarea', nota: 'Nota', checklist: 'Checklist', novedad: 'Novedad de personal', agente: 'Ficha', decreto: 'Decreto', calculo: 'Cálculo de servicios', certificacion: 'Certificación de servicios', cese: 'Certificado de cese' };
 function describirBorrador(b) {
   const [tipo, modo, id] = b.clave.split(':'), d = b.datos;
   let que = d.titulo || d.apellido_nombre || d.nombre || (d.numero ? `N.º ${d.numero}` : '') || (d.legajos ? `Legajo ${d.legajos}` : '') || d.texto || '';
@@ -213,7 +213,7 @@ async function seguirBorrador(clave) {
     if (!b) return;
     const { k, nuevo } = TIPOS_HERR[tipo], o = { ...nuevo(), ...JSON.parse(JSON.stringify(b.datos)) };
     herr[k] = o; idsHerr.set(o, { clave, base: comoTexto(o) });
-    const destino = `#/herramientas/${tipo === 'calculo' ? 'calculadora' : 'certificacion'}`;
+    const destino = `#/herramientas/${tipo === 'calculo' ? 'calculadora' : tipo}`;
     if (location.hash === destino) render(); else location.hash = destino;
     return;
   }
