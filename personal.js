@@ -583,6 +583,7 @@ async function guardarEnFicha(tipo) {
     const r = calcular();
     titulo = `Cálculo de servicios: ${r.deducido ? ymdTexto(r.deducido) : '—'}${r.haber && !r.haber.error ? ` · ${String(r.haber.pct).replace('.', ',')}%` : ''}${herr.calc.cese ? ` · cese ${fechaTexto(herr.calc.cese)}` : ''}`;
   } else titulo = `Certificación de servicios (${herr.cert.anios.filter(a => a.anio).length} años) · emitida ${fechaTexto(herr.cert.emision)}`;
+  if (tipo !== 'calculo') fijarIniciales();
   const datos = JSON.parse(JSON.stringify(tipo === 'calculo' ? herr.calc : herr.cert));
   const { error } = await sb.from('documentos').insert({ legajo, tipo, titulo, datos, creado_por: me().id });
   if (error) { toast(traducirError(error)); return; }

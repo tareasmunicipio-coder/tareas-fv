@@ -610,9 +610,16 @@ function vCertificacion() {
     <h3>Descuentos previsionales</h3>
     ${lista(c.desc, 'desc', [['pct', '%', 'corto'], ['desde', 'Desde', '', 'date'], ['hasta', 'Hasta', '', 'date']])}
     <div class="acciones"><button class="btn-sec chico" data-h="cert-agregar" data-l="desc">+ Periodo de descuento</button></div>
-    <label>Fecha de emisión<input type="date" data-h="cert" data-k="emision" value="${c.emision}"></label>
+    <div class="dos"><label>Fecha de emisión<input type="date" data-h="cert" data-k="emision" value="${c.emision}"></label>
+      <label>Iniciales de quien la hizo (sello escalera)<input data-h="cert" data-k="iniciales" value="${esc(inicialesCert())}" maxlength="10"></label></div>
     <div class="acciones"><button class="btn" data-h="cert-word">Descargar Word</button><button class="btn-sec" data-h="cert-imprimir">Imprimir / PDF</button>${botonGuardarEnFicha('certificacion')}<button class="btn-sec" data-h="cert-limpiar">Empezar de nuevo</button></div>`;
 }
+// Sello escalera: el recuadro con el nombre de la oficina y tres más abajo. El primero lleva las iniciales
+// de quien hizo la certificación; los otros quedan vacíos para las oficinas que siguen.
+const SELLO_ESCALERA = ['DIRECCIÓN', 'GENERAL', 'de', 'Delegación', 'Previsional'];
+const inicialesCert = () => herr.cert.iniciales ?? me().nombre.trim().toLowerCase().split(/\s+/).map(p => `${p[0]}.`).join('');
+// Al emitirla o guardarla quedan fijas, para que no cambien si después la abre otra persona.
+function fijarIniciales() { herr.cert.iniciales = inicialesCert(); }
 function htmlCertificacion() {
   const c = herr.cert, f = aFechaLocal(c.emision);
   const agente = c.trato === 'Sra.' ? 'la agente' : 'el agente';
@@ -641,10 +648,17 @@ function htmlCertificacion() {
     ${bonif ? `<p>${linea} Cabe mencionar que ${agente} percibió bonificaciones las cuales se encuentran detalladas en Diferencia de Haber Básico y estuvieron sujetas a descuentos previsionales:</p>${bonif}` : ''}
     ${desc}
     <p>${linea} Se extiende la presente en la ciudad de Florencio Varela, partido del mismo nombre al día ${f ? z(f.d) : '__'} del mes de ${f ? MESES[f.m - 1] : '______'} del año ${f ? f.y : '____'}. ${linea}</p>
-    <table class="firmas"><tr><td>____________________<br>CONTADURÍA</td><td>____________________<br>GOBIERNO</td><td>____________________<br>INTENDENCIA</td></tr></table>`;
+    <table class="firmas"><colgroup><col style="width:17mm"><col style="width:6mm"><col><col style="width:5mm"><col><col style="width:5mm"><col></colgroup>
+      <tr><td class="esc esc-1"><b>${SELLO_ESCALERA.join('<br>')}</b></td><td colspan="6"></td></tr>
+      <tr><td class="esc">${esc(inicialesCert())}</td><td colspan="6"></td></tr>
+      <tr><td class="esc"></td><td colspan="6"></td></tr>
+      <tr><td class="esc"></td><td colspan="6"></td></tr>
+      <tr><td></td><td></td><td class="firma">CONTADURÍA</td><td></td><td class="firma">GOBIERNO</td><td></td><td class="firma">INTENDENCIA</td></tr>
+    </table>`;
 }
 // Impresión con el membrete municipal (franja, escudo y logo), que se repite en cada hoja.
 function imprimirCertificacion() {
+  fijarIniciales();
   const base = location.origin + location.pathname.replace(/[^/]*$/, '');
   abrirImpresion('Certificación de Servicios', `<table class="papel"><thead><tr><td><img class="franja" src="${base}icons/membrete-franja.jpg" alt=""><img class="logos" src="${base}icons/membrete-municipio.jpg" alt="Municipalidad de Florencio Varela"></td></tr></thead>
     <tbody><tr><td class="cuerpo">${htmlCertificacion()}</td></tr></tbody><tfoot><tr><td class="pie"></td></tr></tfoot></table>`, `
@@ -653,7 +667,7 @@ function imprimirCertificacion() {
     .franja{display:block;width:210mm;height:8.6mm}.logos{display:block;width:178mm;margin:5mm auto 6mm}
     table.papel>tbody>tr>td.cuerpo{padding:0 2cm}table.papel>tfoot>tr>td.pie{height:15mm}
     .cuerpo tr,.cuerpo li{break-inside:avoid}.cuerpo td,.cuerpo th{font-size:10pt;text-align:center}.cuerpo td+td{text-align:right}
-    table.firmas{margin-top:3cm;text-align:center;break-inside:avoid}.cuerpo table.firmas td{border:0;text-align:center;width:33%}`);
+    table.firmas{margin-top:12mm;table-layout:fixed;break-inside:avoid}.cuerpo table.firmas td{border:0;padding:1mm 0;text-align:center;vertical-align:top;font-size:9pt}.cuerpo table.firmas td.esc{border:1.5px solid #000;height:10.5mm;vertical-align:middle;box-sizing:border-box}.cuerpo table.firmas td.esc-1{font-size:6pt;height:15mm}.cuerpo table.firmas td.firma{border-top:1px solid #000}`);
 }
 const DOCX_URL = 'https://cdn.jsdelivr.net/npm/docx@9.22.0/dist/index.iife.js';
 // Word verdadero (.docx): el membrete va en el encabezado, así sale en todas las hojas y no se mueve al editar.
@@ -675,7 +689,9 @@ async function armarWord() {
   const importes = c.anios.filter(a => a.anio).map(a => { const v = k => aNumero(a[k]) ? pesos(aNumero(a[k])) : '—'; return fila([a.anio, v('basico'), v('dif'), v('esc'), v('sac'), pesos(totalesAnio(a).ips)]); });
   const periodo = (titulo, x) => par([t(titulo, { bold: true }), new D.TextRun({ text: `DESDE: ${fechaTexto(x.desde)} – HASTA: ${fechaTexto(x.hasta)}.`, break: 1 })], { indent: { left: 567 }, keepLines: true });
   const bonif = c.bonif.filter(b => b.nombre), desc = c.desc.filter(d => d.pct && (d.desde || d.hasta)), quien = c.nombre.trim().toUpperCase();
-  const tercio = [3212, 3213, 3213];
+  // Sello escalera a la izquierda y, al lado, las tres firmas sobre su línea.
+  const anchos = [964, 340, 2590, 282, 2590, 282, 2590], linea = { style: D.BorderStyle.SINGLE, size: 8, color: '000000' }, sinBordes = { top: nada, bottom: nada, left: nada, right: nada };
+  const casilla = (children, ancho, borders, verticalAlign = D.VerticalAlign.CENTER) => new D.TableCell({ width: { size: ancho, type: D.WidthType.DXA }, margins: { top: 30, bottom: 30, left: 20, right: 20 }, borders, verticalAlign, children });
   const doc = new D.Document({
     title: 'Certificación de Servicios', creator: 'Municipalidad de Florencio Varela',
     styles: { default: { document: { run: { font: 'Arial', size: 22 } }, title: { run: { font: 'Arial', size: 28, bold: true, underline: {} }, paragraph: { alignment: D.AlignmentType.CENTER, spacing: { before: 0, after: 240 }, keepNext: true } } } },
@@ -699,8 +715,14 @@ async function armarWord() {
         ...(bonif.length ? [par([t(`${G} Cabe mencionar que ${sra ? 'la' : 'el'} agente percibió bonificaciones las cuales se encuentran detalladas en Diferencia de Haber Básico y estuvieron sujetas a descuentos previsionales:`)], { keepNext: true }), ...bonif.map(b => periodo(`${b.nombre.toUpperCase()}${b.pct ? ` (${b.pct}%)` : ''}`, b))] : []),
         ...desc.map(d => periodo(`DESCUENTOS PREVISIONALES DEL ${d.pct}%`, d)),
         // El cierre y las firmas van siempre en la misma hoja.
-        par([t(`${G} Se extiende la presente en la ciudad de Florencio Varela, partido del mismo nombre al día ${f ? z(f.d) : '__'} del mes de ${f ? MESES[f.m - 1] : '______'} del año ${f ? f.y : '____'}. ${G}`)], { keepNext: true, keepLines: true, spacing: { after: 1500 } }),
-        tabla(tercio, [new D.TableRow({ cantSplit: true, children: ['CONTADURÍA', 'GOBIERNO', 'INTENDENCIA'].map((x, i) => celda([new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [t('____________________', { size: 20 }), new D.TextRun({ text: x, size: 20, break: 1 })] })], tercio[i])) })], false),
+        par([t(`${G} Se extiende la presente en la ciudad de Florencio Varela, partido del mismo nombre al día ${f ? z(f.d) : '__'} del mes de ${f ? MESES[f.m - 1] : '______'} del año ${f ? f.y : '____'}. ${G}`)], { keepNext: true, keepLines: true, spacing: { after: 700 } }),
+        tabla(anchos, [
+          ...[SELLO_ESCALERA, [inicialesCert()], [''], ['']].map((textos, i) => new D.TableRow({ cantSplit: true, height: { value: i ? 600 : 850, rule: D.HeightRule.ATLEAST }, children: [
+            casilla([new D.Paragraph({ alignment: D.AlignmentType.CENTER, keepNext: true, children: textos.map((x, k) => t(x, { size: i ? 18 : 12, bold: i ? undefined : true, break: k ? 1 : undefined })) })], anchos[0], { top: linea, bottom: linea, left: linea, right: linea }),
+            ...anchos.slice(1).map(a => casilla([new D.Paragraph({ keepNext: true, children: [] })], a, sinBordes))] })),
+          new D.TableRow({ cantSplit: true, children: ['', '', 'CONTADURÍA', '', 'GOBIERNO', '', 'INTENDENCIA'].map((x, i) => casilla([new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: x ? [t(x, { size: 18 })] : [] })], anchos[i],
+            { ...sinBordes, ...(x || !i ? { top: linea } : {}) }, D.VerticalAlign.TOP)) }),
+        ], false),
         new D.Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: D.LineRuleType.EXACT }, children: [] }),
       ],
     }],
@@ -711,6 +733,7 @@ async function descargarWord() {
   const c = herr.cert;
   if (!c.nombre.trim()) { toast('Completá apellido y nombres'); return; }
   if (c.anios.some(a => totalesAnio(a).invalido)) { toast('Hay un importe o % mal escrito (marcado "revisar")'); return; }
+  fijarIniciales();
   let blob;
   try { blob = await armarWord(); } catch (e) { toast(traducirError(e)); return; }
   const a = document.createElement('a');
